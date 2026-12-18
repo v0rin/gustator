@@ -14,17 +14,17 @@ dependencies = [
   "httpx",
   "jinja2",
   "pydantic>=2",
-  "pypdf",
+  "pypdf>=7.4.1",
   "pysubs2",
   "python-multipart",
   "trafilatura",
-  "urllib3>=2",
+  "urllib3[socks]>=2",
   "uvicorn",
   "yt-dlp[default,deno]",
 ]
 
 [project.optional-dependencies]
-test = ["pytest", "ruff"]
+test = ["httpx2", "pytest", "ruff"]
 
 [project.scripts]
 gustator = "gustator.cli:main"
