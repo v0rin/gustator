@@ -1,0 +1,108 @@
+import json
+from contextlib import contextmanager
+
+import httpx
+from fastapi.testclient import TestClient
+
+from gustator.examples import install_examples
+from gustator.settings import load_settings
+from gustator.store import Store
+from gustator.web import create_app
+
+ORIGIN = "http://127.0.0.1:8765"
+FAKE_KEY = "test-only-not-connected"
+
+
+@contextmanager
+def browser(store, handler):
+    app = create_app(load_settings(), store, FAKE_KEY, httpx.MockTransport(handler))
+    with TestClient(app, base_url=ORIGIN, headers={"origin": ORIGIN}) as client:
+        yield client
+
+
+def closed(request):
+    raise AssertionError("Unexpected paid request")
+
+
+def test_local_only_settings_and_examples(tmp_path):
+    store = Store(tmp_path)
+    install_examples(store)
+    with browser(store, closed) as client:
+        assert "Do rate cuts" in client.get("/").text
+        assert "Evidence (1)" in client.get("/brief/3").text
+        assert (
+            client.post("/examples/remove", headers={"origin": "https://not.local"}).status_code
+            == 403
+        )
+        assert client.get("/", headers={"host": "external.example"}).status_code == 400
+        assert FAKE_KEY not in client.get("/").text
+        assert "library is empty" in client.post("/examples/remove").text
+        assert (
+            "positive word limits"
+            in client.post("/settings", data={"target": 200, "maximum": 100}).text
+        )
+        response = client.post(
+            "/settings", data={"target": 100, "maximum": 150, "disconnect": "yes"}
+        )
+        assert "100 words" in response.text
+        assert "Connect OpenRouter" in client.post("/create", data={"text": "Hello"}).text
+        assert not store.list("", "", "")
+    assert Store(tmp_path).settings(load_settings()).max_words == 150
+
+
+def test_jobs_search_status_and_cache(tmp_path):
+    store = Store(tmp_path)
+    text = "Changes are possible.\n<script>alert('x')</script>"
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        response = {
+            "summary": "Change is possible.",
+            "topics": ["Uncertainty"],
+            "findings": [
+                {
+                    "category": "Conclusion",
+                    "text": "There is no guarantee.",
+                    "citations": [{"segment": 1, "quote": "Changes are possible."}],
+                }
+            ],
+        }
+        return httpx.Response(
+            200,
+            json={
+                "usage": {"cost": 0.001},
+                "choices": [
+                    {"message": {"content": json.dumps(response)}, "finish_reason": "stop"}
+                ],
+            },
+        )
+
+    with browser(store, handler) as client:
+        for _ in range(2):
+            response = client.post("/create", data={"text": text}, follow_redirects=False)
+            assert response.status_code == 303
+    assert len(calls) == 1
+    assert store.get(1)["cost"] == 0.001
+    assert store.get(2)["cost"] == 0
+    with browser(store, closed) as client:
+        page = client.get("/brief/1").text
+        assert "Changes are possible." in page and "<script>alert" not in page
+        assert store.get(1)["status"] == "Unreviewed"
+        client.post("/brief/1/status", data={"status": "Finished"})
+        cards = client.get("/?q=uncertainty&status=Finished", headers={"HX-Request": "true"})
+        assert 'href="/brief/1"' in cards.text and 'href="/brief/2"' not in cards.text
+        assert "DOCTYPE" not in cards.text
+        client.post("/brief/1/delete")
+        assert client.get("/brief/1").status_code == 404
+
+
+def test_failed_capture_shows_manual_path(tmp_path):
+    store = Store(tmp_path)
+    with browser(store, closed) as client:
+        client.post("/create", files={"file": ("invalid.pdf", b"not a PDF")})
+    with browser(store, closed) as client:
+        result = client.get("/brief/1", headers={"HX-Request": "true"}).text
+        assert "Needs input" in result and "Supply the source" in result
+        assert 'name="existing" value="1"' in result
+    assert store.get(1)["brief"] is None
