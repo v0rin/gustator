@@ -1,3 +1,4 @@
+import json
 import wave
 from contextlib import nullcontext
 from io import BytesIO
@@ -273,6 +274,67 @@ def test_no_preview_for_unverified_or_disallowed_metadata(video, changes):
     video.update(changes)
     with pytest.raises(GustatorError):
         remote_video(YOUTUBE, "YouTube", load_settings(), unexpected, unexpected)
+
+
+@pytest.mark.parametrize("scenario", ["captions", "preview", "unlisted"])
+def test_youtube_extractor_with_offline_player_responses(monkeypatch, scenario):
+    player = {
+        "playabilityStatus": {"status": "OK"},
+        "videoDetails": {
+            "videoId": "abcdefghijk",
+            "title": "Rivers",
+            "lengthSeconds": "3",
+            "isPrivate": False,
+            "isLiveContent": False,
+            "author": "Earth",
+        },
+        "microformat": {
+            "playerMicroformatRenderer": {
+                "isUnlisted": scenario == "unlisted",
+                "isFamilySafe": True,
+            }
+        },
+    }
+    if scenario == "captions":
+        track = {
+            "languageCode": "fr",
+            "baseUrl": MANUAL,
+            "name": {"simpleText": "French"},
+            "vssId": ".fr",
+        }
+        player["captions"] = {"playerCaptionsTracklistRenderer": {"captionTracks": [track]}}
+    initial = {"contents": {"twoColumnWatchNextResults": {"results": {}}}}
+
+    def stream(method, url, **kwargs):
+        assert url.startswith("https://www.youtube.com/")
+        assert not kwargs["follow_redirects"]
+        assert not {"authorization", "cookie", "user-agent"} & set(
+            map(str.lower, kwargs["headers"])
+        )
+        if method == "GET":
+            body = (
+                f"<html><script>var ytInitialPlayerResponse = {json.dumps(player)};"
+                f"var ytInitialData = {json.dumps(initial)};</script></html>"
+            )
+        else:
+            body = json.dumps(initial if "/next?" in url else player)
+        return nullcontext(httpx.Response(200, content=body, request=httpx.Request(method, url)))
+
+    def fetch(url):
+        assert url.startswith(MANUAL)
+        return VTT, "text/vtt", url
+
+    monkeypatch.setattr(httpx, "stream", stream)
+    if scenario == "unlisted":
+        with pytest.raises(GustatorError):
+            remote_video(YOUTUBE, "YouTube", load_settings(), unexpected, unexpected)
+        return
+    result = remote_video(YOUTUBE, "YouTube", load_settings(), fetch, unexpected)
+    assert (result.title, result.duration) == ("Rivers", 3)
+    if scenario == "captions":
+        assert result.coverage == "full" and result.segments[0].text == "Bonjour !"
+    else:
+        assert result.coverage == "preview" and not result.segments
 
 
 def test_x_uses_only_its_own_attachment_with_offline_extractor(monkeypatch):

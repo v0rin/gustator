@@ -134,6 +134,55 @@ def test_failed_capture_shows_manual_path(tmp_path):
     assert store.get(1)["brief"] is None
 
 
+def test_episode_picker_analyzes_only_selected_transcript_in_same_entry(tmp_path, monkeypatch):
+    store = Store(tmp_path)
+    feed = "https://example.org/feed"
+    transcript = "https://example.org/two.txt"
+    rss = b"""<rss xmlns:podcast="https://podcastindex.org/namespace/1.0"><channel>
+        <item><title>First</title><guid>one</guid><enclosure url="/one.mp3"/></item>
+        <item><title>Second</title><guid>two</guid>
+        <podcast:transcript type="text/plain" url="/two.txt"/></item></channel></rss>"""
+    sources = {feed: (rss, "application/rss+xml"), transcript: (b"Possible cuts.", "text/plain")}
+    fetched = []
+
+    def download(url, cfg):
+        fetched.append(url)
+        return *sources[url], url
+
+    def handler(request):
+        content = json.loads(request.content)["messages"][1]["content"]
+        assert "Possible cuts." in content and "First" not in content
+        brief = {
+            "summary": "Cuts are possible.",
+            "topics": ["Rates"],
+            "findings": [
+                {
+                    "category": "Conclusion",
+                    "text": "No guarantee.",
+                    "citations": [{"segment": 1, "quote": "Possible cuts."}],
+                }
+            ],
+        }
+        return httpx.Response(
+            200,
+            json={
+                "usage": {"cost": 0.001},
+                "choices": [{"message": {"content": json.dumps(brief)}, "finish_reason": "stop"}],
+            },
+        )
+
+    monkeypatch.setattr("gustator.sources.download", download)
+    with browser(store, closed) as client:
+        client.post("/create", data={"url": feed})
+    assert store.get(1)["state"] == "Choose episode"
+    with browser(store, handler) as client:
+        assert '<option value="two">Second</option>' in client.get("/brief/1").text
+        client.post("/create", data={"url": feed, "existing": 1, "episode": "two"})
+    assert fetched == [feed, feed, transcript]
+    (row,) = store.list("", "", "")
+    assert (row["id"], row["kind"], row["title"], row["state"]) == (1, "Podcast", "Second", "Ready")
+
+
 def test_youtube_preview_upgrade_reuses_entry_and_reading_status(tmp_path, monkeypatch):
     store = Store(tmp_path)
     url = "https://www.youtube.com/watch?v=abcdefghijk"
