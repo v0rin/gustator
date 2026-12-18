@@ -16,7 +16,7 @@
     <a class="brand" href="/"><img width="39" height="39" src="/static/mark.svg" alt="">gustator</a>
     <div class="tools">
       <button type="button" data-open="settings" class="connection"><i class="dot {{ 'live' if connected else '' }}"></i>{{ 'OpenRouter configured' if connected else 'Connect OpenRouter' }}</button>
-      <button type="button" data-open="settings" class="settings">{{ icon('settings',19) }} Settings</button>
+      <button type="button" data-open="settings" class="settings" aria-label="Settings">{{ icon('settings',19) }} <span>Settings</span></button>
     </div>
   </div></header>
   <main class="wrap">{% block main %}{% endblock %}</main>

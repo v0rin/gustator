@@ -194,7 +194,8 @@ dialog p,.model { margin-top:10px; color:var(--muted); font-size:.86rem }
   .brand { font-size:1.6rem; gap:5px }
   .brand img { width:32px }
   .tools { gap:8px }
-  .connection { font-size:0; gap:0; width:18px; height:34px }
+  .connection { font-size:.77rem; gap:6px; min-height:40px; line-height:1.25 }
+  .connection .dot { flex:none }
   .settings { font-size:.8rem; padding:7px 10px; gap:6px }
   main { padding-top:20px }
   .hero { padding:22px 17px; border-radius:15px; background-position:right 3% top 6%; background-size:36% auto }
@@ -225,6 +226,10 @@ dialog p,.model { margin-top:10px; color:var(--muted); font-size:.86rem }
   .repair { padding:18px 10px }
   .notice { padding:19px }
   .summary { font-size:1.21rem }
+}
+@media(max-width:480px) {
+  .settings { padding:10px }
+  .settings span { display:none }
 }
 @media(max-width:390px) {
   .hero { padding:18px 12px }
