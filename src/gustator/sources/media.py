@@ -250,6 +250,7 @@ def _metadata(url: str, kind: Platform, settings: Settings) -> dict:
         "noplaylist": True,
         "geo_bypass": False,
         "cachedir": False,
+        "extractor_retries": 0,
         "skip_download": True,
         "ignore_no_formats_error": True,
         "socket_timeout": settings.timeout_seconds,
@@ -269,6 +270,7 @@ def _metadata(url: str, kind: Platform, settings: Settings) -> dict:
         or info.get("_type") not in (None, "video")
         or "entries" in info
         or info.get("availability") not in (None, "public")
+        or info.get("is_private")
         or info.get("is_live")
         or info.get("live_status") in ("is_live", "is_upcoming", "post_live")
         or (info.get("age_limit") or 0) >= 18
@@ -278,12 +280,30 @@ def _metadata(url: str, kind: Platform, settings: Settings) -> dict:
 
 
 def _asset(url: str, kind: Platform) -> bool:
-    parsed = urlsplit(url)
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return False
     if parsed.scheme != "https" or parsed.username is not None:
+        return False
+    if parsed.path.lower().endswith((".m3u8", ".mpd")) or "tlang" in parse_qs(parsed.query):
         return False
     if kind == "X":
         return parsed.netloc == "video.twimg.com"
     return parsed.netloc in YOUTUBE_HOSTS or parsed.netloc.endswith(".googlevideo.com")
+
+
+def _original_language(info: dict, formats: list[dict]) -> str | None:
+    auto = info.get("automatic_captions") or {}
+    for code in auto:
+        if code.endswith("-orig"):
+            return code.removesuffix("-orig")
+    if info.get("language"):
+        return info["language"]
+    audio = [f for f in formats if f.get("language") and f.get("acodec") != "none"]
+    if audio:
+        return max(audio, key=lambda f: f.get("language_preference") or 0)["language"]
+    return next(iter(auto)) if len(auto) == 1 else None
 
 
 def _tracks(info: dict, language: str | None):
@@ -298,8 +318,6 @@ def _tracks(info: dict, language: str | None):
                 url = track.get("url")
                 if not url or url in seen or track.get("ext") not in ("srt", "vtt"):
                     continue
-                if "tlang" in parse_qs(urlsplit(url).query):
-                    continue
                 seen.add(url)
                 yield origin, url
 
@@ -309,15 +327,13 @@ def remote_video(
 ) -> Source:
     info = _metadata(url, kind, settings)
     duration = info.get("duration")
-    if duration is not None and not 0 < duration <= settings.max_media_seconds:
-        raise GustatorError(TOO_LONG)
+    if duration is not None:
+        if type(duration) not in (float, int) or not duration > 0:
+            raise GustatorError(NO_VIDEO)
+        if duration > settings.max_media_seconds:
+            raise GustatorError(TOO_LONG)
     formats = info.get("formats") or []
-    auto = info.get("automatic_captions") or {}
-    language = next((c.removesuffix("-orig") for c in auto if c.endswith("-orig")), None)
-    language = language or info.get("language")
-    languages = [f for f in formats if f.get("language")]
-    if not language and languages:
-        language = max(languages, key=lambda f: f.get("language_preference") or 0)["language"]
+    language = _original_language(info, formats)
     source = {
         "kind": kind,
         "url": url,
@@ -357,10 +373,10 @@ def remote_video(
         ):
             continue
         try:
-            data, _, final = fetch(link)
+            data, mime, final = fetch(link)
         except GustatorError:
             continue
-        if not data or not _asset(final, kind):
+        if not data or mime.startswith("text/") or not _asset(final, kind):
             continue
         # The callback can incur charges. Never retry or switch to preview after this point.
         segments, measured, notes = media(data, f"clip.{fmt.get('ext') or 'mp4'}")
