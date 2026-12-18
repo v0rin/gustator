@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 176" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <filter id="print"><feTurbulence type="fractalNoise" baseFrequency=".48" numOctaves="4" stitchTiles="stitch"/></filter>
+    <pattern id="ink" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0v4" stroke="#37352e" stroke-width="1.6"/></pattern>
+    <path id="wave" d="M0 0h10l3-8 5 20 5-28 5 43 6-72 5 65 5-42 6 38 5-23 5 17 4-9 4-2 4-12 4 29 6-47 6 54 4-33 5 18 5-11 6 3h8"/>
+  </defs>
+  <path fill="#aac6bc" d="M0 0h400v176H0z"/>
+  <circle cx="201" cy="99" r="126" fill="none" stroke="#f7ebca" stroke-width="1"/>
+  <circle cx="201" cy="99" r="106" fill="#f7ebca"/>
+  <path fill="#1b3936" d="M105 179c26-17 56-23 56-43 0-18-33-29-28-70 4-34 33-51 62-50 34 1 56 17 62 44l-1 13 17 24c4 8-15 6-13 11l2 9-7 4 4 6-5 4c-1 7 2 19-12 19l-22-3q-9 7-4 32Z"/>
+  <path fill="url(#ink)" d="M127 46q30-55 80-31L150 84l-4 43Q100 95 127 46"/>
+  <g fill="none" stroke="#ed6d3b" stroke-width="3.8">
+    <circle cx="194" cy="71" r="43"/><circle cx="194" cy="71" r="35"/><circle cx="194" cy="71" r="27"/><circle cx="194" cy="71" r="19"/><circle cx="194" cy="71" r="11"/>
+  </g>
+  <circle cx="194" cy="71" r="5" fill="#f7e6b9"/>
+  <g transform="translate(0 80)" fill="none" stroke-linejoin="round" stroke="#20443c" stroke-width="2">
+    <use href="#wave"/><use href="#wave" x="284"/>
+  </g>
+  <path d="M88 80h79l6-14 5 28 6-44 7 53 4-28 6 9 8-4h82" stroke="#fff1cf" stroke-width="2.7" fill="none"/>
+  <path d="M0 0h400v176H0z" filter="url(#print)" opacity=".33" style="mix-blend-mode:multiply"/>
+</svg>

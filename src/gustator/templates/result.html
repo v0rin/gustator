@@ -1,0 +1,99 @@
+{% from "icons.html" import icon %}
+{% set source, brief = item.source, item.brief %}
+{% set busy = item.state in active %}
+<section id="result" aria-live="polite" {% if busy %}hx-get="/brief/{{ item.id }}{{ filter_query }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  {% if busy %}
+    <div class="pending"><span class="spinner"></span>
+      <h2>{{ item.state }}{% if item.state != 'Queued' %} source{% endif %}…</h2>
+      <p>You can return to your library while this runs.</p>
+    </div>
+  {% else %}
+    {% if item.reason %}
+      <div class="notice"><h2>{{ item.state }}</h2><p>{{ item.reason }}</p>
+        {% if item.episodes %}
+          <form action="/create{{ filter_query }}" method="post" class="line">
+            <input type="hidden" name="url" value="{{ item.url }}">
+            <input type="hidden" name="existing" value="{{ item.id }}">
+            <select name="episode" required aria-label="Podcast episode">
+              <option value="">Select an episode</option>
+              {% for e in item.episodes %}<option value="{{ e.key }}">{{ e.title }}</option>{% endfor %}
+            </select>
+            <button class="primary">Create brief</button>
+          </form>
+        {% endif %}
+        {% if brief %}<p>The previous result is preserved below.</p>{% endif %}
+      </div>
+    {% endif %}
+    {% if brief %}
+      <div class="line">
+        <span class="byline">{{ icon(item.kind,16) }} {{ item.kind }}{% if source.author %} · {{ source.author }}{% endif %}
+          {% if source.published %} · {{ source.published }}{% endif %}{% if source.duration %} · {{ stamp(source.duration) }}{% elif source.reading_minutes %} · ~{{ source.reading_minutes }} min read{% endif %}
+        </span>
+        {% if source.url %}<a class="external" href="{{ source.url }}" target="_blank" rel="noopener noreferrer">Open original {{ icon('arrow',16) }}</a>{% endif %}
+      </div>
+      <h1>{{ item.title }}</h1>
+      {% if source.coverage == 'preview' %}
+        <p class="notice"><strong>Video preview · approximate jump points</strong><br>No usable transcript. Quotes and framing checks are unavailable.</p>
+      {% elif source.coverage == 'partial' %}
+        <p class="notice"><strong>Partial coverage.</strong> {{ source.notes|join(' ') }}</p>
+      {% elif source.notes %}
+        <p class="notes">{{ source.notes|join(' ') }}</p>
+      {% endif %}
+      <p class="summary">{{ brief.summary }}</p>
+      <div class="tags">{% for topic in brief.topics %}<a href="/?q={{ topic|urlencode }}">{{ topic }}</a>{% endfor %}</div>
+      {% for jump in brief.jumps %}
+        <p><a class="external" href="{{ source.url }}&t={{ jump.seconds }}s" target="_blank" rel="noreferrer">~{{ stamp(jump.seconds) }} {{ jump.label }} {{ icon('arrow') }}</a></p>
+      {% endfor %}
+      {% for finding in brief.findings %}
+        {% set warning = finding.category in ('Framing','Discrepancy') %}
+        <details class="finding {{ 'warning' if warning else '' }}">
+          <summary>
+            <span class="label">{% if warning %}{{ icon('flag',15) }} {% endif %}{{ finding.category }}</span>
+            <span>{{ finding.text }}</span>
+            <span class="evidence">Evidence ({{ finding.citations|length }}) {{ icon('down',16) }}</span>
+          </summary>
+          {% for citation in finding.citations %}
+            {% set part = source.segments[citation.segment-1] %}
+            <blockquote>
+              <div class="byline">
+                {% if part.speaker %}{{ part.speaker }} · {% endif %}{{ part.origin }} ·
+                {% if item.kind == 'YouTube' and source.url and part.start is not none %}
+                  <a href="{{ source.url }}&t={{ part.start|int }}s" target="_blank" rel="noreferrer">{{ part.location }} ↗</a>
+                {% elif item.kind == 'PDF' and source.url %}
+                  <a href="{{ source.url }}#page={{ part.location.split()[-1] }}" target="_blank" rel="noreferrer">{{ part.location }} ↗</a>
+                {% else %}{{ part.location }}{% endif %}
+              </div>
+              <p>“{{ citation.quote }}”</p>
+              <details class="context"><summary>Surrounding context</summary>
+                {% for s in source.segments[[citation.segment-2,0]|max:citation.segment+1] %}
+                  <p><small>{{ s.location }}{% if s.speaker %} · {{ s.speaker }}{% endif %}</small> {{ s.text }}</p>
+                {% endfor %}
+              </details>
+            </blockquote>
+          {% endfor %}
+        </details>
+      {% endfor %}
+      {% if source.segments %}
+        <details class="transcript"><summary>Source text · {{ source.segments|length }} passages</summary>
+          {% for part in source.segments %}
+            <p><small>{{ part.location }}{% if part.speaker %} · {{ part.speaker }}{% endif %}</small> {{ part.text }}</p>
+          {% endfor %}
+        </details>
+      {% endif %}
+    {% endif %}
+    {% if not item.episodes and (not brief or source.coverage in ('partial','preview')) %}
+      <div class="repair"><h3>Supply the source</h3><p>Paste the full text or attach a transcript, PDF or media file.</p>
+        {% include 'input.html' %}
+      </div>
+    {% endif %}
+    <div class="line end">
+      <small>
+        {% if brief %}{{ brief.words }} words · {{ item.model }}{% endif %}
+        {% if item.model != sample %} · Last run ${{ "%.5f"|format(item.cost) }}{% if item.elapsed %} · {{ "%.1f"|format(item.elapsed) }} s{% endif %}{% endif %}
+      </small>
+      <form method="post" action="/brief/{{ item.id }}/delete{{ filter_query }}" data-confirm="Remove this entry from the library?">
+        <button>Remove</button>
+      </form>
+    </div>
+  {% endif %}
+</section>

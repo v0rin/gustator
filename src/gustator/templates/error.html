@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Needs attention{% endblock %}
+{% block main %}
+<div class="reader">
+  <div class="notice"><h2>Needs attention</h2><p>{{ message }}</p></div>
+  <a class="external" href="/">{{ icon('back') }} Return to library</a>
+</div>
+{% endblock %}

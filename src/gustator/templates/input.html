@@ -1,0 +1,23 @@
+{% from 'icons.html' import icon %}
+<form method="post" action="/create{{ filter_query }}" enctype="multipart/form-data" class="composer">
+  {% if item %}<input type="hidden" name="existing" value="{{ item.id }}">{% endif %}
+  <div class="input-line">
+    {{ icon('link',23) }}
+    <input aria-label="Source URL" name="url" type="url" placeholder="Paste a link here..." value="{{ item.url if item and item.url else '' }}" {% if item %}readonly{% endif %}>
+    <button class="primary" type="submit">{{ 'Update brief' if item else 'Create brief' }} {{ icon('right',19) }}</button>
+  </div>
+  <div class="extras">
+    <button type="button" class="paste" aria-expanded="false">{{ icon('text') }} Paste text</button>
+    <button type="button" class="upload">{{ icon('file') }} Upload file</button>
+    <input hidden type="file" name="file" accept=".txt,.md,.pdf,.srt,.vtt,audio/*,video/*" aria-label="Source file">
+    <button type="button" class="words" data-open="settings">{{ icon('clock',16) }} {{ settings.target_words }} words {{ icon('down',14) }}</button>
+  </div>
+  <button type="button" class="attachment" hidden><span></span>{{ icon('close') }}</button>
+  <div class="source-text" hidden>
+    <textarea rows="5" name="text" aria-label="Source text" placeholder="Paste article text, an X thread, or a transcript…"></textarea>
+  </div>
+  <details class="post" hidden><summary>Compare an X post with its clip</summary>
+    <textarea name="post" rows="3" aria-label="Original X post" placeholder="Paste the full post. Label speakers in the transcript above: &lt;v Chair&gt; in VTT or &gt;&gt; Chair: in SRT."></textarea>
+  </details>
+  <p class="validation" role="alert" hidden></p>
+</form>

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 176" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <pattern id="ink" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(36)"><path d="M0 0v4" stroke="#262c28" stroke-width="1.5"/></pattern>
+    <pattern id="grid" width="21" height="21" patternUnits="userSpaceOnUse"><path d="M0 21V0h21" fill="none" stroke="#4c6356" opacity=".45"/></pattern>
+    <filter id="print"><feTurbulence type="fractalNoise" baseFrequency=".53" numOctaves="4" stitchTiles="stitch"/></filter>
+  </defs>
+  <path fill="#f0dfbb" d="M0 0h400v176H0z"/>
+  <path fill="url(#grid)" d="M0 0h400v176H0z"/>
+  <circle cx="276" cy="81" r="58" fill="#df5a32"/>
+  <path fill="#9aab90" d="m0 136 51-42 16 2 28-24 18 4 23-18 54 44 25-14 18 4 34-19 15 7 38-20 80 31v85H0z"/>
+  <path fill="#416d61" d="m0 142 70-31 23 2 69-48 55 60 27-11 37 2 42-34 25-4 16-21 36-9v128H0z"/>
+  <path fill="url(#ink)" d="m162 65 55 60 27-11 25 62H143l33-43-18-12 15-24z"/>
+  <path fill="#233a37" d="m0 116 94 39 24-5 23 7 76-28 53 14 60-32 19-3 51-44v112H0z"/>
+  <path fill="url(#ink)" d="m0 84 89 70 24 10 61-6 40 18H0z"/>
+  <path d="m0 133 33-26 19 11 45-19 14-28 23 26 35-15 13-26 24-3 22 35 28-20 24-4 27-33 31 8 21-12 12 5 29-20" fill="none" stroke="#172d29" stroke-width="2.6"/>
+  <g fill="#172d29"><circle cx="111" cy="71" r="4"/><circle cx="228" cy="88" r="4"/><circle cx="307" cy="31" r="4"/></g>
+  <path fill="#e6bd7e" d="m193 176 24-13-16-6 29-14-18 14 20 5-15 14z"/>
+  <path d="M0 0h400v176H0z" filter="url(#print)" opacity=".22" style="mix-blend-mode:multiply"/>
+</svg>
