@@ -50,7 +50,7 @@ Coverage values: `full`, `partial`, `preview`. Full means no detected loss from 
 
 ## Analysis and validation
 
-`src/gustator/analysis.py` sends one structured request when the source fits. Oversized inputs are split into sections; the model selects original segment IDs; synthesis uses those segments. No silent truncation.
+`src/gustator/analysis.py` sends one structured request when the source fits. Oversized inputs are split into sections; the model selects original segment IDs; synthesis uses those segments. Before any selection call, estimate all sections and reserve space for the largest allowed synthesis, counting prior job charges. This conservative estimate can reject a job that would turn out cheaper. Per-call checks still apply. No silent truncation.
 
 Local checks: schema, word count, segment IDs, and quote match after whitespace normalization. Quotes are rendered from stored text. A matching quote proves wording, not interpretation.
 
@@ -61,7 +61,7 @@ Machine speech origins are `speech` and `auto-caption`. If any segment has those
 - Discrepancy is not allowed from that evidence
 - The brief notes that wording, names, and numbers need checking against the audio
 
-Discrepancy also requires an X source, full coverage, a post excerpt, and a speaker-labeled timed caption or supplied transcript. Auto-captions and Whisper segments do not qualify. If either side is uncertain, show the coverage limit and describe post and clip separately.
+Discrepancy also requires an X source, full coverage, a post excerpt, and a speaker-labeled timed caption or supplied transcript. Auto-captions and Whisper segments do not qualify. If either side is uncertain, show the coverage limit and describe post and clip separately. The response schema excludes disabled findings based on the actual evidence sent for synthesis. Local validation checks them again on the cited passages.
 
 Cache key: schema and prompt version, the model used for that coverage, text-size limit, word limits, and the source snapshot. Changing length can reuse cached speech. Identical source, model, and limits reuse a stored brief.
 

@@ -5,7 +5,7 @@ import json
 import re
 
 from .domain import Brief, GustatorError, Preview, Record, Segment, Source
-from .router import Router
+from .router import Completion, Router
 from .settings import Settings
 
 SYSTEM = """You are Gustator, a personal reading assistant. Use only the supplied source.
@@ -45,7 +45,7 @@ conclusions, rhetorical context and qualifications. Return only existing IDs. Ke
 selection within {budget} characters of original material. Never substitute paraphrases."""
 LIMIT_ERROR = "The source exceeds the configured analysis limits. Supply a smaller selection."
 EVIDENCE_ERROR = "A citation could not be matched to the supplied source. No brief was saved."
-SCHEMA_VERSION = "gustator-brief-v1"
+SCHEMA_VERSION = "gustator-brief-v2"
 X_EVIDENCE = {"caption", "transcript"}
 MACHINE_SPEECH = {"speech", "auto-caption"}
 
@@ -74,6 +74,7 @@ def valid_discrepancy(source: Source, cited: list[Segment]) -> bool:
     return (
         source.kind == "X"
         and source.coverage == "full"
+        and not any(s.origin in MACHINE_SPEECH for s in source.segments)
         and any(s.origin == "post" for s in cited)
         and any(s.origin in X_EVIDENCE and s.start is not None and s.speaker for s in cited)
     )
@@ -107,6 +108,29 @@ def grounded(source: Source, brief: Brief, allowed: set[int]) -> Brief:
     return brief.model_copy(update={"findings": findings})
 
 
+def _brief_request(source: Source, system: str, lines: dict[int, str] | None) -> Completion[Brief]:
+    # During preflight the selection is unknown. Budget the entire schema and header.
+    preflight = lines is None
+    if preflight:
+        lines = {}
+    header = {
+        "kind": source.kind,
+        "coverage": source.coverage,
+        "limits": source.notes,
+        "selected_sections": len(lines) != len(source.segments),
+        "allow_framing": not any(s.origin in MACHINE_SPEECH for s in source.segments),
+        "allow_discrepancy": valid_discrepancy(source, [source.segments[i - 1] for i in lines]),
+    }
+    schema = Brief.model_json_schema()
+    categories = schema["$defs"]["Finding"]["properties"]["category"]["enum"]
+    if not preflight and not header["allow_framing"]:
+        categories.remove("Framing")
+    if not preflight and not header["allow_discrepancy"]:
+        categories.remove("Discrepancy")
+    data = "\n".join([json.dumps(header), *lines.values()])
+    return Completion(Brief, schema, system + ANALYZE, data, None)
+
+
 def _evidence(source: Source, router: Router, system: str) -> dict[int, str]:
     cfg = router.settings
     sections: list[dict[int, str]] = [{}]
@@ -126,14 +150,29 @@ def _evidence(source: Source, router: Router, system: str) -> dict[int, str]:
         raise GustatorError(LIMIT_ERROR)
     # Keep original evidence, not summaries of summaries. No silent head-only truncation.
     instruction = system + SELECT.format(budget=cfg.max_text_chars // len(sections))
+    requests = [
+        Completion(
+            Selection, Selection.model_json_schema(), instruction, "\n".join(section.values()), None
+        )
+        for section in sections
+    ]
+    # Before spending on selection, reserve synthesis with its largest possible evidence.
+    # The character limit excludes extra UTF-8 bytes, JSON escaping and line separators.
+    overhead = sum(
+        len(json.dumps(line, ensure_ascii=False).encode()) - len(line)
+        for section in sections
+        for line in section.values()
+    )
+    reserve = _brief_request(source, system, None)
+    router.preflight([*requests, reserve], cfg.max_text_chars + overhead)
     selected = {}
-    for section in sections:
-        result = router.generate(Selection, instruction, "\n".join(section.values()), None)
+    for section, request in zip(sections, requests, strict=True):
+        result = router.generate(request)
         if not result.segments or not set(result.segments) <= section.keys():
             raise GustatorError(EVIDENCE_ERROR)
         selected.update({k: section[k] for k in sorted(result.segments)})
-    if sum(map(len, selected.values())) > cfg.max_text_chars:
-        raise GustatorError(LIMIT_ERROR)
+        if sum(map(len, selected.values())) > cfg.max_text_chars:
+            raise GustatorError(LIMIT_ERROR)
     return selected
 
 
@@ -144,7 +183,13 @@ def analyze(source: Source, router: Router) -> Brief | Preview:
         if source.kind != "YouTube" or not source.url or not source.duration:
             raise GustatorError("Cannot confirm video eligibility. Supply a transcript.")
         result = router.generate(
-            Preview, system + PREVIEW, "Preview this video.", (source.url, source.duration)
+            Completion(
+                Preview,
+                Preview.model_json_schema(),
+                system + PREVIEW,
+                "Preview this video.",
+                (source.url, source.duration),
+            )
         )
         if any(jump.seconds >= source.duration for jump in result.jumps):
             raise GustatorError("Preview timestamps exceed the length of this video.")
@@ -152,16 +197,9 @@ def analyze(source: Source, router: Router) -> Brief | Preview:
         if not source.segments:
             raise GustatorError("No usable text. Paste the source or supply a transcript.")
         lines = _evidence(source, router, system)
-        header = {
-            "kind": source.kind,
-            "coverage": source.coverage,
-            "limits": source.notes,
-            "selected_sections": len(lines) != len(source.segments),
-            "allow_framing": not any(s.origin in MACHINE_SPEECH for s in source.segments),
-            "allow_discrepancy": valid_discrepancy(source, source.segments),
-        }
-        data = "\n".join([json.dumps(header), *lines.values()])
-        result = grounded(source, router.generate(Brief, system + ANALYZE, data, None), set(lines))
+        result = grounded(
+            source, router.generate(_brief_request(source, system, lines)), set(lines)
+        )
     if result.words > cfg.max_words:
         raise GustatorError(
             "Brief exceeded the word limit. Nothing was cut or automatically retried."

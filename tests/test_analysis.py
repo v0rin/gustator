@@ -87,6 +87,12 @@ def test_quotes_are_original_slices(source, response):
     assert calls[0]["provider"]["require_parameters"]
     assert "tools" not in calls[0]
     assert calls[0]["response_format"]["json_schema"]["strict"]
+    assert "Discrepancy" in categories(calls[0])
+
+
+def categories(payload):
+    schema = payload["response_format"]["json_schema"]["schema"]
+    return schema["$defs"]["Finding"]["properties"]["category"]["enum"]
 
 
 @pytest.mark.parametrize(
@@ -209,6 +215,52 @@ def test_machine_speech_cannot_ground_a_warning(source, response, origin, catego
         analyze(source, router)
     metadata = json.loads(calls[0]["messages"][1]["content"].splitlines()[0])
     assert not metadata["allow_framing"] and not metadata["allow_discrepancy"]
+    assert set(categories(calls[0])).isdisjoint({"Framing", "Discrepancy"})
+
+
+def test_mixed_machine_and_human_captions_disable_discrepancy(source, response):
+    source.segments.append(source.segments[1].model_copy(update={"origin": "speech"}))
+    router, calls, _ = fake_router(response)
+    with pytest.raises(GustatorError, match=EVIDENCE_ERROR):
+        analyze(source, router)
+    assert "Discrepancy" not in categories(calls[0])
+
+
+def test_multisection_budget_reserves_synthesis_before_paid_selection(source, response):
+    router, calls, costs = fake_router(response)
+    router.settings = router.settings.model_copy(
+        update={"max_text_chars": 200, "max_job_usd": 0.15}
+    )
+    with pytest.raises(GustatorError, match="spending limit"):
+        analyze(source, router)
+    assert not calls and not costs
+
+
+def test_selected_evidence_must_include_both_sides_to_offer_discrepancy(source, response):
+    source.segments.insert(0, source.segments[1].model_copy(update={"text": "Other context."}))
+    response["findings"][0].update(
+        category="Conclusion",
+        text="The forecast is conditional.",
+        citations=[{"segment": 3, "quote": "might cut"}],
+    )
+    requests = []
+
+    def handler(request):
+        payload = json.loads(request.content)
+        requests.append(payload)
+        if payload["response_format"]["json_schema"]["name"] == "Selection":
+            first = json.loads(payload["messages"][1]["content"].splitlines()[0])
+            return success({"segments": [first["id"]]})
+        return success(response)
+
+    cfg = load_settings().model_copy(update={"max_text_chars": 330})
+    router = Router(httpx.Client(transport=httpx.MockTransport(handler)), cfg, [].append)
+    analyze(source, router)
+    assert len(requests) == 3
+    header, *lines = map(json.loads, requests[-1]["messages"][1]["content"].splitlines())
+    assert [line["id"] for line in lines] == [1, 3]
+    assert not header["allow_discrepancy"]
+    assert "Framing" in categories(requests[-1]) and "Discrepancy" not in categories(requests[-1])
 
 
 def test_large_sources_keep_original_references(source, response):

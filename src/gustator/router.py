@@ -3,7 +3,7 @@
 import base64
 import json
 from collections.abc import Callable
-from typing import TypeVar
+from dataclasses import dataclass
 
 import httpx
 from pydantic import ValidationError
@@ -19,7 +19,15 @@ SECONDS_PER_HOUR = 3600
 AI_STUDIO = "google-ai-studio"
 SCHEMA_ERROR = "OpenRouter returned an invalid or incomplete result. No automatic retry was made."
 TOO_EXPENSIVE = "This request exceeds the configured spending limit. Supply a shorter source."
-Output = TypeVar("Output", bound=Record)
+
+
+@dataclass(frozen=True)
+class Completion[T: Record]:
+    model: type[T]
+    schema: dict
+    instruction: str
+    data: str
+    video: tuple[str, float] | None
 
 
 class Router:
@@ -65,13 +73,7 @@ class Router:
             self.record_cost(self.cost)
         return result
 
-    def generate(
-        self,
-        schema: type[Output],
-        instruction: str,
-        data: str,
-        video: tuple[str, float] | None,
-    ) -> Output:
+    def _prepare(self, request: Completion) -> tuple[dict, float]:
         cfg = self.settings
         provider = {
             "require_parameters": True,
@@ -83,48 +85,59 @@ class Router:
             },
         }
         payload = {
-            "model": cfg.preview_model if video else cfg.analysis_model,
+            "model": cfg.preview_model if request.video else cfg.analysis_model,
             "messages": [
-                {"role": "system", "content": instruction},
-                {"role": "user", "content": data},
+                {"role": "system", "content": request.instruction},
+                {"role": "user", "content": request.data},
             ],
             "max_tokens": cfg.max_output_tokens,
             "provider": provider,
             "response_format": {
                 "type": "json_schema",
                 "json_schema": {
-                    "name": schema.__name__,
+                    "name": request.model.__name__,
                     "strict": True,
-                    "schema": schema.model_json_schema(),
+                    "schema": request.schema,
                 },
             },
         }
-        limit = cfg.max_job_usd - self.cost
         video_tokens = 0
-        if video is not None:
-            url, duration = video
+        if request.video is not None:
+            url, duration = request.video
             if not 0 < duration <= cfg.max_preview_seconds:
                 raise GustatorError("Video outside preview duration limits. Supply a transcript.")
             provider["only"] = [AI_STUDIO]
             payload["messages"][1]["content"] = [
-                {"type": "text", "text": data},
+                {"type": "text", "text": request.data},
                 {"type": "video_url", "video_url": {"url": url}},
             ]
             video_tokens = duration * VIDEO_TOKENS_PER_SECOND
-            limit = min(limit, cfg.max_preview_usd)
         # Budget before calling, including the full allowed output (also covers reasoning).
         estimate = (
-            (len(json.dumps(payload).encode()) + video_tokens) * cfg.max_input_per_million
+            (len(json.dumps(payload, ensure_ascii=False).encode()) + video_tokens)
+            * cfg.max_input_per_million
             + cfg.max_output_tokens * cfg.max_output_per_million
         ) / MILLION
-        if estimate > limit:
+        if request.video and estimate > cfg.max_preview_usd:
+            raise GustatorError(TOO_EXPENSIVE)
+        return payload, estimate
+
+    def preflight(self, requests: list[Completion], reserved_input_bytes: int):
+        estimate = sum(self._prepare(request)[1] for request in requests)
+        estimate += reserved_input_bytes * self.settings.max_input_per_million / MILLION
+        if self.cost + estimate > self.settings.max_job_usd:
+            raise GustatorError(TOO_EXPENSIVE)
+
+    def generate[T: Record](self, request: Completion[T]) -> T:
+        payload, estimate = self._prepare(request)
+        if self.cost + estimate > self.settings.max_job_usd:
             raise GustatorError(TOO_EXPENSIVE)
         result = self._request("POST", "chat/completions", json=payload)
         try:
             choice = result["choices"][0]
             if choice["finish_reason"] != "stop":
                 raise GustatorError(SCHEMA_ERROR)
-            return schema.model_validate_json(choice["message"]["content"])
+            return request.model.model_validate_json(choice["message"]["content"])
         except (KeyError, IndexError, TypeError, ValidationError) as exc:
             raise GustatorError(SCHEMA_ERROR) from exc
 
