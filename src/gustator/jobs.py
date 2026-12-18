@@ -7,7 +7,7 @@ from time import monotonic
 
 import httpx
 
-from .analysis import analyze, cache_key
+from .analysis import MACHINE_SPEECH, analyze, cache_key
 from .domain import ChooseEpisode, GustatorError, Segment, Submission
 from .router import Router
 from .settings import Settings
@@ -16,6 +16,11 @@ from .store import Store
 
 LOG = logging.getLogger(__name__)
 QUEUE_LIMIT = 4
+TITLE_LIMIT = 100
+MACHINE_NOTE = (
+    "Machine transcript: verify wording, names and numbers against the audio. "
+    "Framing and discrepancy checks are off."
+)
 UNEXPECTED = "Processing failed unexpectedly. Check the local console before retrying."
 
 
@@ -42,7 +47,7 @@ class Jobs:
             raise GustatorError("The local queue is full. Wait for a brief to finish.")
         try:
             title = source.file_name or source.url or source.text or source.post
-            key = self.store.reserve(title, source.url, existing)
+            key = self.store.reserve(title[:TITLE_LIMIT], source.url, existing)
             job = self.pool.submit(self.run, key, cfg, token, source, upload)
             job.add_done_callback(lambda _: self.capacity.release())
             return key
@@ -74,12 +79,19 @@ class Jobs:
             ) as client:
                 router = Router(client, cfg, partial(self.store.cost, key))
                 source = capture(submission, upload, cfg, partial(self._transcribe, key, router))
+                if any(s.origin in MACHINE_SPEECH for s in source.segments):
+                    source = source.model_copy(update={"notes": [MACHINE_NOTE, *source.notes]})
                 self.store.progress(key, "Analyzing")
                 fingerprint = cache_key(source, cfg)
                 hit = self.store.cached(fingerprint)
                 brief = hit["brief"] if hit else analyze(source, router)
                 self.store.complete(
-                    key, source, brief, fingerprint, cfg.analysis_model, monotonic() - start
+                    key,
+                    source,
+                    brief,
+                    fingerprint,
+                    cfg.preview_model if source.coverage == "preview" else cfg.analysis_model,
+                    monotonic() - start,
                 )
         except ChooseEpisode as exc:
             self.store.fail(key, str(exc), exc.episodes)

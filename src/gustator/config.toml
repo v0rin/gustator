@@ -1,4 +1,5 @@
 analysis_model = "google/gemini-4-hydrogen"
+preview_model = "google/gemini-4-hydrogen"
 transcription_model = "openai/whisper-large-v3-turbo"
 target_words = 300
 max_words = 600

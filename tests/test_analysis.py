@@ -122,6 +122,7 @@ def test_invalid_limits_and_overlong_brief(source, response):
 
 def test_preview_restricts_spend_and_shape(source, response):
     router, calls, _ = fake_router(response)
+    router.settings = router.settings.model_copy(update={"analysis_model": "text/only"})
     video = source.model_copy(
         update={
             "kind": "YouTube",
@@ -140,6 +141,7 @@ def test_preview_restricts_spend_and_shape(source, response):
     with pytest.raises(GustatorError, match="invalid"):
         analyze(video, router)
     assert calls[0]["provider"]["only"] == ["google-ai-studio"]
+    assert calls[0]["model"] == router.settings.preview_model
     assert calls[0]["messages"][1]["content"][1]["video_url"]["url"] == video.url
 
 
@@ -169,3 +171,33 @@ def test_timestamped_speech_with_unknown_speaker():
     (part,) = router.transcribe(b"example", 10.0)
     assert part.speaker is None
     assert part.start == 6.5
+
+
+@pytest.mark.parametrize("origin", ["auto-caption", "speech"])
+@pytest.mark.parametrize("category", ["Framing", "Discrepancy"])
+def test_machine_speech_cannot_ground_a_warning(source, response, origin, category):
+    source.segments[1] = source.segments[1].model_copy(update={"origin": origin})
+    response["findings"][0]["category"] = category
+    router, calls, _ = fake_router(response)
+    with pytest.raises(GustatorError):
+        analyze(source, router)
+    metadata = json.loads(calls[0]["messages"][1]["content"].splitlines()[0])
+    assert not metadata["allow_framing"] and not metadata["allow_discrepancy"]
+
+
+def test_large_sources_keep_original_references(source, response):
+    def handler(request):
+        payload = json.loads(request.content)
+        schema = payload["response_format"]["json_schema"]["name"]
+        if schema == "Selection":
+            return success(
+                {"segments": [json.loads(payload["messages"][1]["content"].splitlines()[0])["id"]]}
+            )
+        return success(response)
+
+    source.segments.insert(1, source.segments[0].model_copy(update={"text": "a" * 250}))
+    response["findings"][0]["citations"][1]["segment"] = 3
+    cfg = load_settings().model_copy(update={"max_text_chars": 500})
+    router = Router(httpx.Client(transport=httpx.MockTransport(handler)), cfg, [].append)
+    assert analyze(source, router).findings[0].citations[1].segment == 3
+    assert router.cost == pytest.approx(0.03)

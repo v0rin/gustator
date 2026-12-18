@@ -25,10 +25,13 @@ Open question means one posed by the source; Analysis means your own question ab
 gap in the reasoning. Don't treat absence from an excerpt as proof of omission.
 Framing is optional: identify an observable rhetorical technique, the interpretation it favors
 and how, not an ideology. Check whether wording is endorsed, challenged or quoted. Apply the
-same standard to opposing viewpoints. Avoid uncertain speech. Zero warnings is normal.
+same standard to opposing viewpoints. Zero warnings is normal. If allow_framing is false,
+do not assess rhetoric anywhere, including in the summary. Machine transcripts can mishear
+names, negations, numbers and forecasts. Never turn garbled wording into a precise claim.
 Use Discrepancy ONLY if allowed below, for materially misleading attributions in an X post
 compared to its attached clip. Require both the post claim and speaker-labeled timed evidence.
-Do not flag fair paraphrases or independent commentary. No certainty about intent.
+If disabled, describe the post and clip separately, without comparing them. Do not flag
+fair paraphrases or independent commentary. No certainty about intent.
 For each finding cite specific numbered segments, with short exact contiguous quotes from
 those segments, never ellipses or translated quotes. Reuse only the supplied segment IDs."""
 PREVIEW = """
@@ -43,7 +46,8 @@ selection within {budget} characters of original material. Never substitute para
 LIMIT_ERROR = "The source exceeds the configured analysis limits. Supply a smaller selection."
 EVIDENCE_ERROR = "A citation could not be matched to the supplied source. No brief was saved."
 SCHEMA_VERSION = "gustator-brief-v1"
-X_EVIDENCE = {"caption", "auto-caption", "speech", "transcript"}
+X_EVIDENCE = {"caption", "transcript"}
+MACHINE_SPEECH = {"speech", "auto-caption"}
 
 
 class Selection(Record):
@@ -57,7 +61,8 @@ def cache_key(source: Source, cfg: Settings) -> str:
         ANALYZE,
         SELECT,
         PREVIEW,
-        cfg.analysis_model,
+        cfg.preview_model if source.coverage == "preview" else cfg.analysis_model,
+        cfg.max_text_chars,
         cfg.target_words,
         cfg.max_words,
         source.model_dump_json(),
@@ -85,12 +90,15 @@ def _excerpt(segment: Segment, quote: str) -> str:
 
 def grounded(source: Source, brief: Brief, allowed: set[int]) -> Brief:
     findings = []
+    machine = any(part.origin in MACHINE_SPEECH for part in source.segments)
     for finding in brief.findings:
         if any(c.segment not in allowed for c in finding.citations):
             raise GustatorError(EVIDENCE_ERROR)
         cited = [source.segments[c.segment - 1] for c in finding.citations]
         if finding.category == "Discrepancy" and not valid_discrepancy(source, cited):
             raise GustatorError(EVIDENCE_ERROR)
+        if finding.category == "Framing" and machine:
+            raise GustatorError("Cannot support a framing warning from automatic transcription.")
         citations = [
             c.model_copy(update={"quote": _excerpt(segment, c.quote)})
             for c, segment in zip(finding.citations, cited, strict=True)
@@ -149,6 +157,7 @@ def analyze(source: Source, router: Router) -> Brief | Preview:
             "coverage": source.coverage,
             "limits": source.notes,
             "selected_sections": len(lines) != len(source.segments),
+            "allow_framing": not any(s.origin in MACHINE_SPEECH for s in source.segments),
             "allow_discrepancy": valid_discrepancy(source, source.segments),
         }
         data = "\n".join([json.dumps(header), *lines.values()])

@@ -1,5 +1,6 @@
 """Only this boundary talks to OpenRouter. No agent tools, model fallback or paid retries."""
 
+import base64
 import json
 from collections.abc import Callable
 from typing import TypeVar
@@ -87,7 +88,7 @@ class Router:
             },
         }
         payload = {
-            "model": cfg.analysis_model,
+            "model": cfg.preview_model if video else cfg.analysis_model,
             "messages": [
                 {"role": "system", "content": instruction},
                 {"role": "user", "content": data},
@@ -162,8 +163,6 @@ class Router:
         if self.speech_providers is None:
             self.speech_providers = self._speech_routes()
         # JSON supports structured provider preferences in addition to timestamps.
-        import base64
-
         result = self._request(
             "POST",
             "audio/transcriptions",

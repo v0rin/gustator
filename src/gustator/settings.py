@@ -15,6 +15,7 @@ MULTIPART_LIMIT = 25_000_000
 
 class Settings(Record):
     analysis_model: Text
+    preview_model: Text
     transcription_model: Text
     target_words: PositiveInt
     max_words: PositiveInt
@@ -43,6 +44,8 @@ class Settings(Record):
             raise ValueError("The preview budget must fit the job budget.")
         if self.audio_chunk_seconds > self.max_media_seconds:
             raise ValueError("Audio chunks must fit the media limit.")
+        if self.max_preview_seconds > self.max_media_seconds:
+            raise ValueError("Preview duration must fit the media limit.")
         return self
 
     def with_length(self, target: int, maximum: int) -> "Settings":
