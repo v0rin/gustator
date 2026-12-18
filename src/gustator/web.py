@@ -14,10 +14,10 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .domain import GustatorError, Submission
 from .examples import SAMPLE
 from .jobs import Jobs
-from .router import timestamp
 from .settings import HOST, Settings
 from .sources import X, canonical_link
 from .store import ACTIVE, KINDS, STATUSES, Store
+from .timing import timestamp
 
 ROOT = Path(__file__).parent
 MAX_FORM_OVERHEAD = 1024 * 1024

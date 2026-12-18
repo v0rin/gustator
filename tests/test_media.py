@@ -10,6 +10,7 @@ from yt_dlp import YoutubeDL
 from gustator.domain import GustatorError, Segment
 from gustator.settings import load_settings
 from gustator.sources.media import CAPTION_GAP, caption_track, process_audio, remote_video
+from gustator.timing import SAMPLE_RATE
 
 YOUTUBE = "https://www.youtube.com/watch?v=abcdefghijk"
 POST = "https://x.com/example/status/12345"
@@ -124,6 +125,17 @@ def test_media_limits_and_indirect_inputs_rejected_before_billing(wav):
         process_audio(wav, "a.wav", cfg.model_copy(update={"max_download_bytes": 1}), unexpected)
     with pytest.raises(GustatorError, match="FFmpeg"):
         process_audio(b"ffconcat version 1.0\nfile 'other.wav'\n", "a.mp3", cfg, unexpected)
+
+
+def test_padded_speech_stays_inside_original_pcm_chunks(wav):
+    def transcribe(audio, duration):
+        return [SPEECH.model_copy(update={"start": duration + 0.096})]
+
+    cfg = load_settings().model_copy(update={"audio_chunk_seconds": 1})
+    parts, duration, _ = process_audio(wav, "clip.wav", cfg, transcribe)
+    assert duration == 2.5
+    assert [p.start for p in parts] == pytest.approx([t - 1 / SAMPLE_RATE for t in (1, 2, 2.5)])
+    assert [p.location for p in parts] == ["00:00:00", "00:00:01", "00:00:02"]
 
 
 @pytest.fixture

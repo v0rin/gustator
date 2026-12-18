@@ -7,6 +7,7 @@ from gustator.analysis import EVIDENCE_ERROR, analyze
 from gustator.domain import GustatorError, Segment, Source
 from gustator.router import Router
 from gustator.settings import load_settings
+from gustator.timing import SAMPLE_RATE
 
 
 @pytest.fixture
@@ -171,6 +172,31 @@ def test_timestamped_speech_with_unknown_speaker():
     (part,) = router.transcribe(b"example", 10.0)
     assert part.speaker is None
     assert part.start == 6.5
+
+
+@pytest.mark.parametrize("start", [10.0, 10.096, -0.01, 10.5, float("inf")])
+def test_speech_skips_blank_segments_and_bounds_mp3_padding(start):
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "segments": [{"text": "  \n"}, {"text": "  Last word. ", "start": str(start)}],
+                "usage": {"cost": 0.01},
+            },
+        )
+
+    costs = []
+    router = Router(
+        httpx.Client(transport=httpx.MockTransport(handler)), load_settings(), costs.append
+    )
+    router.speech_providers = ["test"]
+    if start in (10.0, 10.096):
+        (part,) = router.transcribe(b"example", 10.0)
+        assert part.text == "Last word." and part.start == 10 - 1 / SAMPLE_RATE
+    else:
+        with pytest.raises(GustatorError, match="Invalid speech timestamps"):
+            router.transcribe(b"example", 10.0)
+    assert costs == [0.01]
 
 
 @pytest.mark.parametrize("origin", ["auto-caption", "speech"])

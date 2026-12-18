@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from .domain import GustatorError, Record, Segment
 from .settings import Settings
+from .timing import speech_start, timestamp
 
 API = "https://openrouter.ai/api/v1/"
 MILLION = 1_000_000
@@ -19,12 +20,6 @@ AI_STUDIO = "google-ai-studio"
 SCHEMA_ERROR = "OpenRouter returned an invalid or incomplete result. No automatic retry was made."
 TOO_EXPENSIVE = "This request exceeds the configured spending limit. Supply a shorter source."
 Output = TypeVar("Output", bound=Record)
-
-
-def timestamp(seconds: float) -> str:
-    minutes, seconds = divmod(int(seconds), 60)
-    hours, minutes = divmod(minutes, 60)
-    return f"{hours:02}:{minutes:02}:{seconds:02}"
 
 
 class Router:
@@ -177,12 +172,13 @@ class Router:
         try:
             parts = []
             for entry in result["segments"]:
-                start = float(entry["start"])
-                if not 0 <= start < duration:
-                    raise GustatorError("Invalid speech timestamps. Supply a timed transcript.")
+                text = entry["text"].strip()
+                if not text:
+                    continue
+                start = speech_start(float(entry["start"]), duration)
                 parts.append(
                     Segment(
-                        text=entry["text"],
+                        text=text,
                         origin="speech",
                         start=start,
                         location=timestamp(start),

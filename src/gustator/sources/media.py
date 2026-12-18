@@ -20,8 +20,8 @@ from yt_dlp.networking import Request, Response
 from yt_dlp.networking.exceptions import RequestError
 
 from ..domain import GustatorError, Origin, Segment, Source
-from ..router import timestamp
 from ..settings import Settings
+from ..timing import SAMPLE_RATE, speech_start, timestamp
 
 type Platform = Literal["X", "YouTube"]
 type Fetch = Callable[[str], tuple[bytes, str, str]]
@@ -46,7 +46,6 @@ SPEAKERS = "Speaker labels may be missing or unreliable."
 # Only the seekable input descriptor is available, never a filesystem or network protocol.
 DEMUXERS = "wav,mp3,aac,flac,ogg,aiff,mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegts"
 INPUT = ["-protocol_whitelist", "fd", "-format_whitelist", DEMUXERS, "-i", "fd:"]
-SAMPLE_RATE = 16000
 PCM_BYTES_PER_SECOND = SAMPLE_RATE * 2  # mono signed 16-bit samples
 MP3_BITRATE = 48000
 MP3_OVERHEAD = 1024  # encoder padding, frame rounding and header
@@ -203,9 +202,7 @@ def process_audio(
                     raise GustatorError("Cannot fit the audio. Reduce the audio chunk duration.")
                 length = len(chunk) / PCM_BYTES_PER_SECOND
                 for segment in transcribe(audio, length):
-                    if segment.start is None or not 0 <= segment.start < length:
-                        raise GustatorError("Invalid speech timestamps. Supply a timed transcript.")
-                    start = offset + segment.start
+                    start = offset + speech_start(segment.start, length)
                     segments.append(
                         segment.model_copy(update={"start": start, "location": timestamp(start)})
                     )
