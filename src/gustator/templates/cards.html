@@ -1,0 +1,42 @@
+{% from "icons.html" import icon %}
+<section id="results" aria-live="polite" {% if busy %}hx-get="/" hx-include="#filters" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+  <div class="cards">
+  {% for row in rows %}
+    {% set example = row.model == sample %}
+    {% set art = {'Podcast':'audio','Media':'audio','YouTube':'city','X':'city'}.get(row.kind) or 'hills' %}
+    <article class="card">
+      <div class="cover {{ art }}">
+        <span class="format">{{ icon(row.kind,16) }} {{ row.kind if row.brief else 'Source' }}</span>
+      </div>
+      <div class="body">
+        <div class="byline">
+          {% if example %}Example brief{% elif row.coverage == 'preview' %}Video preview{% elif row.coverage == 'partial' %}Partial coverage{% else %}{{ row.author or row.kind }}{% endif %}
+          {% if row.duration %} · {{ stamp(row.duration) }}{% endif %}
+        </div>
+        <h3><a href="/brief/{{ row.id }}">{{ row.title }}</a></h3>
+        {% if row.state != 'Ready' %}<p>{{ row.state }}{% if row.reason %} · {{ row.reason }}{% else %}…{% endif %}</p>
+        {% else %}<p>{{ row.brief.summary }}</p>{% endif %}
+        <div class="foot">
+          <span><i class="dot status-{{ statuses.index(row.status) }}"></i>{{ row.status }}</span>
+          {% if row.brief and row.brief.findings %}
+            {% set flags = row.brief.findings|selectattr('category','in',['Framing','Discrepancy'])|list|length %}
+            {% if flags %}<span class="flag">{{ icon('flag',15) }} {{ flags }} flag{{ 's' if flags > 1 }}</span>{% endif %}
+          {% endif %}
+          {{ icon('arrow',18) }}
+        </div>
+      </div>
+    </article>
+  {% endfor %}
+  </div>
+  {% if not rows %}
+  <div class="empty">
+    {% if q or kind or status %}<h3>No matching briefs</h3><a href="/">Clear filters</a>
+    {% else %}<h3>Your library is empty</h3><p>Add a link, text or file above to make your first brief.</p>{% endif %}
+  </div>
+  {% endif %}
+  {% if rows|selectattr('model','eq',sample)|list %}
+  <form action="/examples/remove" method="post" class="remove" data-confirm="Remove all example briefs from your library?">
+    <button>Remove examples</button>
+  </form>
+  {% endif %}
+</section>

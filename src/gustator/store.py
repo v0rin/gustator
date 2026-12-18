@@ -67,7 +67,7 @@ class Store:
 
     def list(self, query: str, kind: str, status: str) -> list[dict]:
         tokens = re.findall(r"\w+", query)
-        sql = """SELECT id, title, kind, url, status, state, reason, created, brief,
+        sql = """SELECT id, title, kind, url, status, state, reason, created, brief, model,
                         json_extract(source,'$.author') AS author,
                         json_extract(source,'$.duration') AS duration,
                         json_extract(source,'$.coverage') AS coverage
@@ -153,6 +153,13 @@ class Store:
         with self.connect() as db:
             db.execute("DELETE FROM library WHERE id=?", (key,))
             db.execute("DELETE FROM search WHERE rowid=?", (key,))
+
+    def remove_examples(self, model: str):
+        with self.connect() as db:
+            db.execute(
+                "DELETE FROM search WHERE rowid IN (SELECT id FROM library WHERE model=?)", (model,)
+            )
+            db.execute("DELETE FROM library WHERE model=?", (model,))
 
     def cached(self, fingerprint: str) -> dict | None:
         with self.connect() as db:

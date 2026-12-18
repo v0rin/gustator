@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}{{ item.title }}{% endblock %}
+{% block main %}
+<div class="reader">
+  <div class="line reader-nav">
+    <a href="/">{{ icon('back') }} Library</a>
+    <form method="post" action="/brief/{{ item.id }}/status" class="status-form">
+      <label class="select">
+        <select name="status" aria-label="Consumption status">{% for status in statuses %}<option {{ 'selected' if status == item.status }}>{{ status }}</option>{% endfor %}</select>
+        {{ icon('down',15) }}
+      </label>
+    </form>
+  </div>
+  {% include 'result.html' %}
+</div>
+{% endblock %}

@@ -1,0 +1,44 @@
+{% from "icons.html" import icon %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"historyCacheSize":0}'>
+  <title>{% block title %}Library{% endblock %} · Gustator</title>
+  <link rel="icon" href="/static/mark.svg">
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/vendor/htmx.min.js"></script>
+  <script defer src="/static/app.js"></script>
+</head>
+<body data-connected="{{ 'yes' if connected else 'no' }}">
+  <header class="top"><div class="wrap bar">
+    <a class="brand" href="/"><img width="39" height="39" src="/static/mark.svg" alt="">gustator</a>
+    <div class="tools">
+      <button type="button" data-open="settings" class="connection"><i class="dot {{ 'live' if connected else '' }}"></i>{{ 'OpenRouter configured' if connected else 'Connect OpenRouter' }}</button>
+      <button type="button" data-open="settings" class="settings">{{ icon('settings',19) }} Settings</button>
+    </div>
+  </div></header>
+  <main class="wrap">{% block main %}{% endblock %}</main>
+  <dialog id="settings" aria-labelledby="settings-title">
+    <div class="line"><h2 id="settings-title">Settings</h2><button type="button" data-close aria-label="Close">{{ icon('close',24) }}</button></div>
+    <form action="/settings" method="post" id="preferences">
+      <h3>Brief length</h3>
+      <div class="length">
+        <label>Target words<input type="number" name="target" min="1" max="100000" required value="{{ settings.target_words }}"></label>
+        <label>Maximum words<input type="number" name="maximum" min="1" max="100000" required value="{{ settings.max_words }}"></label>
+      </div>
+      <p>Applies to new briefs, excluding expandable excerpts.</p>
+      <h3>OpenRouter</h3>
+      <label>API key<input name="key" type="password" autocomplete="off" placeholder="{{ 'Key set · enter a new one to replace' if connected else 'Enter your API key' }}"></label>
+      <p>Keys entered here stay in memory until the app stops. For repeat use set <code>OPENROUTER_API_KEY</code> before starting Gustator.</p>
+      <p>Your library stays on this computer. Analysis sends source text, audio or public YouTube links to OpenRouter and its providers. Usage is billed to your key.</p>
+      <div class="model">{{ settings.analysis_model }} · ${{ "%.2f"|format(settings.max_job_usd) }} estimated job limit</div>
+      <div class="actions">
+        {% if connected %}<button type="submit" name="disconnect">Disconnect</button>{% endif %}
+        <button type="submit" class="primary">Save settings</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
