@@ -31,6 +31,26 @@ def test_single_paste_is_not_a_transcript():
     assert result.segments[0].origin == "post"
 
 
+def test_x_gapped_manual_evidence_is_partial():
+    source = Submission(
+        url=URL,
+        post="A cut is certain.",
+        file_name=None,
+        episode=None,
+        text="WEBVTT\n\n02:01.000 --> 02:04.000\n<v Chair>We may cut.",
+    )
+    assert capture(source, None, load_settings(), None).coverage == "partial"
+
+
+def test_article_with_an_embedded_player_uses_text(monkeypatch):
+    url = "https://example.org/story"
+    html = b"""<article><p>The river peaked at noon today after several days of rain.</p>
+        <audio src="/advert.mp3"></audio><p>Water levels have since dropped.</p></article>"""
+    monkeypatch.setattr("gustator.sources.download", lambda url, cfg: (html, "text/html", url))
+    source = Submission(url=url, post=None, file_name=None, episode=None, text=None)
+    assert capture(source, None, load_settings(), None).kind == "Article"
+
+
 @pytest.mark.parametrize(
     "value", ["file:///tmp/a", "http://127.0.0.1", "http://[::1]", "https://user@example.org"]
 )

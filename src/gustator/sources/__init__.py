@@ -12,7 +12,7 @@ from bs4 import BeautifulSoup
 from ..domain import GustatorError, Segment, Source, Submission
 from ..settings import Settings
 from .documents import article, paragraphs, pdf
-from .media import captions, process_audio, remote_video
+from .media import CAPTION_GAP, caption_track, process_audio, remote_video
 from .network import download, public_link
 from .podcasts import podcast
 
@@ -62,7 +62,14 @@ def decode(data: bytes) -> str:
 
 def text_source(text: str, url: str | None, name: str | None) -> Source:
     timed = text.startswith("WEBVTT") or re.search(r"\d:\d\d:\d\d[.,]\d+ -->", text)
-    parts = captions(text.encode(), "transcript") if timed else paragraphs(text, "text")
+    if timed:
+        parts, gap = caption_track(text.encode(), "transcript", None)
+        notes = [TRANSCRIPT_NOTE]
+        if gap:
+            notes.append(CAPTION_GAP)
+    else:
+        parts, gap = paragraphs(text, "text"), False
+        notes = ["Based on the supplied text."]
     if not parts:
         raise GustatorError(NO_CONTENT)
     return Source(
@@ -72,9 +79,9 @@ def text_source(text: str, url: str | None, name: str | None) -> Source:
         kind="Text",
         url=url,
         duration=None,
-        coverage="full",
+        coverage="partial" if gap else "full",
         segments=parts,
-        notes=[TRANSCRIPT_NOTE] if timed else ["Based on the supplied text."],
+        notes=notes,
     )
 
 
@@ -212,16 +219,16 @@ def capture(
     if "xml" in mime and "html" not in mime or re.search(rb"<(?:rss|feed)\b", data[:2048], re.I):
         return podcast(data, final, submission.episode, fetch, media)
     html = BeautifulSoup(data, "html.parser")
-    if html.select_one(
-        'audio, meta[property="og:audio"], link[rel="enclosure"][type^="audio/"]'
-    ) or (
-        html.select_one('link[type*="rss"]')
-        and (
-            html.select_one('meta[property="og:type"][content="music.song"]')
-            or submission.episode
-            or "podcast" in final.lower()
-            or "episode" in final.lower()
-        )
+    episode_page = (
+        html.select_one('meta[property="og:type"][content="music.song"]')
+        or submission.episode
+        or "podcast" in final.lower()
+        or "episode" in final.lower()
+    )
+    if (
+        html.select_one('meta[property="og:audio"], link[rel="enclosure"][type^="audio/"]')
+        or (episode_page and html.select_one('link[type*="rss"], audio'))
+        or (html.select_one("audio") and not html.select_one('article, meta[content="article"]'))
     ):
         return podcast(data, final, submission.episode, fetch, media)
     return article(data, final)

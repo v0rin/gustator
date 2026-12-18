@@ -32,6 +32,11 @@ LABEL = re.compile(r"^(?:>>\s*)?([A-Z][\w.'’-]*(?: [A-Z0-9][\w.'’-]*){0,3}):
 WORD_TIME = re.compile(r"<(?:\d+:)?\d\d:\d\d\.\d+>")
 ROLLING_WORDS = 100
 ROLLING_GAP_MS = 250
+# A gap may be silence; it is not proof that the words on either side are continuous.
+MAX_UNEXPLAINED_SECONDS = 30
+MAX_UNEXPLAINED_FRACTION = 0.05
+TIMING_TOLERANCE_SECONDS = 3
+CAPTION_GAP = "Timed text has a gap or an unverified ending. Check the original for missing speech."
 CAPTION_ERROR = "No readable timed captions. Supply a UTF-8 SRT or WebVTT file."
 MEDIA_ERROR = "Could not read the audio. Check FFmpeg and supply a playable audio or video file."
 TOO_LONG = "Media exceeds the configured duration limit. Supply a shorter clip."
@@ -67,7 +72,9 @@ def _voices(raw: str):
             yield speaker or None, text.split()
 
 
-def captions(data: bytes, origin: Origin) -> list[Segment]:
+def caption_track(
+    data: bytes, origin: Origin, duration: float | None
+) -> tuple[list[Segment], bool]:
     try:
         text = data.decode("utf-8-sig").strip().replace("\r\n", "\n")
         fmt = "vtt" if text.startswith("WEBVTT") else "srt"
@@ -89,11 +96,22 @@ def captions(data: bytes, origin: Origin) -> list[Segment]:
 
     result = []
     previous, last_speaker, end = [], None, 0
+    covered_until = 0.0
+    tolerance = MAX_UNEXPLAINED_SECONDS
+    if duration is not None:
+        tolerance = min(
+            tolerance, max(TIMING_TOLERANCE_SECONDS, duration * MAX_UNEXPLAINED_FRACTION)
+        )
+    gap = False
     for cue in cues:
         if cue.end <= cue.start:
+            gap = True
             continue
         start = cue.start / 1000
         for speaker, words in _voices(cue.plaintext):
+            if start - covered_until > tolerance:
+                gap = True
+            covered_until = max(covered_until, cue.end / 1000)
             overlap = 0
             if rolling and speaker == last_speaker and cue.start <= end + ROLLING_GAP_MS:
                 for size in range(min(len(previous), len(words), ROLLING_WORDS), 0, -1):
@@ -113,7 +131,9 @@ def captions(data: bytes, origin: Origin) -> list[Segment]:
                 )
     if not result:
         raise GustatorError(CAPTION_ERROR)
-    return result
+    if duration is not None and abs(duration - covered_until) > tolerance:
+        gap = True
+    return result, gap
 
 
 def _decode(data: bytes, pcm: BinaryIO, settings: Settings) -> float:
@@ -343,6 +363,7 @@ def remote_video(
         "published": info.get("upload_date") or None,
         "coverage": "partial" if kind == "X" else "full",
     }
+    partial = None
     for origin, track in _tracks(info, language):
         if not _asset(track, kind):
             continue
@@ -350,13 +371,18 @@ def remote_video(
             data, _, final = fetch(track)
             if not _asset(final, kind):
                 continue
-            segments = captions(data, origin)
+            segments, gap = caption_track(data, origin, duration)
         except GustatorError:
             continue
         notes = ["Captions only; visuals were not analyzed.", SPEAKERS]
         if origin == "auto-caption":
             notes.append("Automatic captions may contain transcription errors.")
-        return Source(**source, segments=segments, notes=notes)
+        if duration and not gap:
+            return Source(**(source | {"coverage": "full"}), segments=segments, notes=notes)
+        if partial is None:
+            partial = Source(
+                **(source | {"coverage": "partial"}), segments=segments, notes=[CAPTION_GAP, *notes]
+            )
 
     # Prefer direct original audio, then the smallest muxed clip (common on X).
     for fmt in sorted(formats, key=lambda f: (f.get("vcodec") != "none", f.get("tbr") or 0)):
@@ -385,6 +411,8 @@ def remote_video(
         source["duration"] = measured or duration
         return Source(**source, segments=segments, notes=notes)
 
+    if partial:
+        return partial
     if kind == "YouTube" and info.get("availability") == "public" and duration:
         source["coverage"] = "preview"
         return Source(**source, segments=[], notes=["No accessible captions or audio transcript."])

@@ -183,6 +183,7 @@ def test_timed_podcast_transcript(mime, body):
     source = podcast(data, FEED, "two", {url: (body, mime, url)}.pop, unexpected)
     (part,) = source.segments
     assert (part.origin, part.start, part.text) == ("transcript", 2.0, "Welcome.")
+    assert source.coverage == "partial"  # Four seconds of a 62-second episode.
 
 
 @pytest.mark.parametrize(

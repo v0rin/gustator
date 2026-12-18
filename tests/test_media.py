@@ -9,7 +9,7 @@ from yt_dlp import YoutubeDL
 
 from gustator.domain import GustatorError, Segment
 from gustator.settings import load_settings
-from gustator.sources.media import captions, process_audio, remote_video
+from gustator.sources.media import CAPTION_GAP, caption_track, process_audio, remote_video
 
 YOUTUBE = "https://www.youtube.com/watch?v=abcdefghijk"
 POST = "https://x.com/example/status/12345"
@@ -29,7 +29,8 @@ def test_srt_locations_and_speakers():
         b"1\r\n00:03:04,750 --> 00:03:05,000\r\nALICE: <b>Tea</b> &amp; coffee\r\n\r\n"
         b"2\r\n00:03:05,000 --> 00:03:06,000\r\nCoffee, please."
     )
-    first, second = captions(data, "transcript")
+    (first, second), gap = caption_track(data, "transcript", None)
+    assert gap
     assert (first.location, first.start) == ("00:03:04", 184.75)
     assert (first.text, first.speaker, first.origin) == ("Tea & coffee", "ALICE", "transcript")
     assert (second.text, second.speaker) == ("Coffee, please.", None)
@@ -57,7 +58,8 @@ welcome
 00:06.000 --> 00:07.000
 <v John>welcome
 """
-    parts = captions(data, "auto-caption")
+    parts, gap = caption_track(data, "auto-caption", None)
+    assert not gap
     assert [(p.text, p.speaker, p.start) for p in parts] == [
         ("Hello dear friend", "Jane Doe", 0),
         ("welcome", "Jane Doe", 1),
@@ -121,6 +123,7 @@ def video(monkeypatch):
 
 @pytest.mark.parametrize("usable", [True, False])
 def test_original_human_then_original_auto_before_audio(video, usable):
+    video["duration"] = 3
     video["subtitles"] = {
         "en": [{"url": MANUAL + "&tlang=en", "ext": "vtt"}],
         "fr": [{"url": MANUAL, "ext": "vtt"}],
@@ -134,6 +137,32 @@ def test_original_human_then_original_auto_before_audio(video, usable):
     assert [c.args[0] for c in fetch.call_args_list] == ([MANUAL] if usable else [MANUAL, AUTO])
     assert result.segments[0].origin == ("caption" if usable else "auto-caption")
     assert result.segments[0].speaker == "Jane Doe"
+
+
+def test_truncated_track_prefers_complete_audio_or_discloses_gap(video):
+    video["subtitles"] = {"fr": [{"url": MANUAL, "ext": "vtt"}]}
+    fetch = Mock(
+        side_effect=lambda url: (
+            (VTT, "text/vtt", url) if url == MANUAL else (b"mp4", "audio/mp4", url)
+        )
+    )
+    media = Mock(return_value=([SPEECH], 12, ["Audio only."]))
+    result = remote_video(YOUTUBE, "YouTube", load_settings(), fetch, media)
+    assert result.segments == [SPEECH]
+    media.assert_called_once()
+    video["formats"] = []
+    partial = remote_video(YOUTUBE, "YouTube", load_settings(), fetch, unexpected)
+    assert partial.coverage == "partial" and CAPTION_GAP in partial.notes
+
+
+def test_x_track_requires_verified_extent(video):
+    clip = "https://video.twimg.com/captions.vtt"
+    video["subtitles"] = {"fr": [{"url": clip, "ext": "vtt"}]}
+    fetch = Mock(return_value=(VTT, "text/vtt", clip))
+    for duration, expected in [(3, "full"), (None, "partial"), (12, "partial")]:
+        video["duration"] = duration
+        source = remote_video(POST, "X", load_settings(), fetch, unexpected)
+        assert source.coverage == expected
 
 
 def test_audio_attempt_is_terminal_even_if_public_video_could_be_previewed(video):

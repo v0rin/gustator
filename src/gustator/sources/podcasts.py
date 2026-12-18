@@ -11,7 +11,7 @@ from defusedxml.common import DefusedXmlException
 
 from ..domain import ChooseEpisode, Episode, GustatorError, Segment, Source
 from .documents import BLOCKED, paragraphs
-from .media import captions
+from .media import CAPTION_GAP, caption_track
 
 type Fetch = Callable[[str], tuple[bytes, str, str]]
 type Recording = tuple[list[Segment], float | None, list[str]]
@@ -94,8 +94,6 @@ def _mime(value: str | None) -> str:
 
 
 def _transcript(data: bytes, mime: str, url: str) -> list[Segment]:
-    if mime in TIMED_TYPES or urlsplit(url).path.lower().endswith((".vtt", ".srt")):
-        return captions(data, "transcript")
     if mime == "text/html":
         soup = BeautifulSoup(data, "html.parser")
         for tag in soup.select("head, title, header, nav, footer, aside, script, style, form"):
@@ -134,7 +132,7 @@ def _duration(item: Element) -> float | None:
     return float(seconds) if seconds else None
 
 
-def _recording(item: Element, feed: str, fetch: Fetch, media: Media) -> Recording:
+def _recording(item: Element, feed: str, fetch: Fetch, media: Media) -> tuple[Recording, bool]:
     for tag in item.findall("{*}transcript"):
         declared = _mime(tag.get("type"))
         if tag.tag not in TRANSCRIPT_TAGS or not tag.get("url"):
@@ -144,10 +142,17 @@ def _recording(item: Element, feed: str, fetch: Fetch, media: Media) -> Recordin
         body, mime, final = fetch(_link(feed, tag.attrib["url"]))
         if _mime(mime) == "text/html" and declared and declared != "text/html":
             raise GustatorError("The transcript link returned a web page instead of text.")
-        segments = _transcript(body, declared or _mime(mime), final)
+        mime = declared or _mime(mime)
+        notes = ["Using the publisher's transcript. Audio was not evaluated."]
+        if mime in TIMED_TYPES or urlsplit(final).path.lower().endswith((".vtt", ".srt")):
+            segments, gap = caption_track(body, "transcript", _duration(item))
+            if gap:
+                notes.append(CAPTION_GAP)
+        else:
+            segments, gap = _transcript(body, mime, final), False
         if not segments:
             raise GustatorError("The episode transcript contains no readable text.")
-        return segments, None, ["Using the publisher's transcript. Audio was not evaluated."]
+        return (segments, None, notes), gap
 
     for tag in item.findall("enclosure"):
         mime = _mime(tag.get("type"))
@@ -155,7 +160,7 @@ def _recording(item: Element, feed: str, fetch: Fetch, media: Media) -> Recordin
             continue
         url = _link(feed, tag.attrib["url"])
         if mime or urlsplit(url).path.lower().endswith(AUDIO_EXTENSIONS):
-            return _audio(url, fetch, media)
+            return _audio(url, fetch, media), False
     raise GustatorError("The episode has no supported transcript or audio enclosure.")
 
 
@@ -189,7 +194,7 @@ def podcast(data: bytes, url: str, episode: str | None, fetch: Fetch, media: Med
     channel, item = _episode(data, url, page, episode)
     link = _field(item, "link")
     source_url = _link(url, link) if link else url
-    segments, duration, notes = _recording(item, url, fetch, media)
+    (segments, duration, notes), gap = _recording(item, url, fetch, media)
     return Source(
         kind="Podcast",
         title=_field(item, "title"),
@@ -197,7 +202,7 @@ def podcast(data: bytes, url: str, episode: str | None, fetch: Fetch, media: Med
         published=_field(item, "pubDate"),
         url=source_url,
         duration=duration or _duration(item),
-        coverage="full",
+        coverage="partial" if gap else "full",
         notes=notes,
         segments=segments,
     )
