@@ -52,6 +52,8 @@ For a comparison, enter the X URL, open **Compare an X post with its clip**, pas
 
 The library search covers titles, creators, topics, and brief text. Filter by format and by your own status: Unreviewed, Saved for later, In progress, Finished, or Dismissed. Opening a brief does not change that status.
 
+Search and filters appear in the local URL, so you can bookmark a view or return to it with **Library** or browser Back. These terms can appear in your browser history. A bookmark only works with the same local library.
+
 Three labels stay separate:
 
 - **Status** is the reading state you set.

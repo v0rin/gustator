@@ -1,7 +1,7 @@
 {% from "icons.html" import icon %}
 {% set source, brief = item.source, item.brief %}
 {% set busy = item.state in active %}
-<section id="result" aria-live="polite" {% if busy %}hx-get="/brief/{{ item.id }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+<section id="result" aria-live="polite" {% if busy %}hx-get="/brief/{{ item.id }}{{ filter_query }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
   {% if busy %}
     <div class="pending"><span class="spinner"></span>
       <h2>{{ item.state }}{% if item.state != 'Queued' %} source{% endif %}…</h2>
@@ -11,7 +11,7 @@
     {% if item.reason %}
       <div class="notice"><h2>{{ item.state }}</h2><p>{{ item.reason }}</p>
         {% if item.episodes %}
-          <form action="/create" method="post" class="line">
+          <form action="/create{{ filter_query }}" method="post" class="line">
             <input type="hidden" name="url" value="{{ item.url }}">
             <input type="hidden" name="existing" value="{{ item.id }}">
             <select name="episode" required aria-label="Podcast episode">
@@ -91,7 +91,7 @@
         {% if brief %}{{ brief.words }} words · {{ item.model }}{% endif %}
         {% if item.model != sample %} · Last run ${{ "%.5f"|format(item.cost) }}{% if item.elapsed %} · {{ "%.1f"|format(item.elapsed) }} s{% endif %}{% endif %}
       </small>
-      <form method="post" action="/brief/{{ item.id }}/delete" data-confirm="Remove this entry from the library?">
+      <form method="post" action="/brief/{{ item.id }}/delete{{ filter_query }}" data-confirm="Remove this entry from the library?">
         <button>Remove</button>
       </form>
     </div>

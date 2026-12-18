@@ -1,5 +1,5 @@
 {% from 'icons.html' import icon %}
-<form method="post" action="/create" enctype="multipart/form-data" class="composer">
+<form method="post" action="/create{{ filter_query }}" enctype="multipart/form-data" class="composer">
   {% if item %}<input type="hidden" name="existing" value="{{ item.id }}">{% endif %}
   <div class="input-line">
     {{ icon('link',23) }}

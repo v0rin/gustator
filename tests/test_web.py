@@ -93,10 +93,34 @@ def test_jobs_search_status_and_cache(tmp_path):
         assert store.get(1)["status"] == "Unreviewed"
         client.post("/brief/1/status", data={"status": "Finished"})
         cards = client.get("/?q=uncertainty&status=Finished", headers={"HX-Request": "true"})
-        assert 'href="/brief/1"' in cards.text and 'href="/brief/2"' not in cards.text
-        assert "DOCTYPE" not in cards.text
+        assert 'href="/brief/1?q=uncertainty&amp;status=Finished"' in cards.text
+        assert 'href="/brief/2' not in cards.text
+        assert "<!doctype html>" not in cards.text
         client.post("/brief/1/delete")
         assert client.get("/brief/1").status_code == 404
+
+
+def test_filters_survive_navigation_and_history_restore(tmp_path):
+    store = Store(tmp_path)
+    install_examples(store)
+    with browser(store, closed) as client:
+        params = {"q": "rate cuts", "kind": "Article", "status": "", "unrelated": "ignored"}
+        response = client.get("/", params=params, headers={"HX-Request": "true"})
+        query = "?q=rate+cuts&kind=Article"
+        escaped = query.replace("&", "&amp;")
+        assert response.headers["HX-Replace-Url"] == "/" + query
+        assert f'href="/brief/3{escaped}"' in response.text
+        detail = client.get("/brief/3" + query)
+        assert f'href="/{escaped}"' in detail.text
+        assert f'action="/brief/3/status{escaped}"' in detail.text
+        changed = client.post("/brief/3/status" + query, data={"status": "Finished"})
+        assert str(changed.url) == ORIGIN + "/brief/3" + query
+        restored = client.get(
+            "/" + query, headers={"HX-Request": "true", "HX-History-Restore-Request": "true"}
+        )
+        assert "<!doctype html>" in restored.text and 'value="rate cuts"' in restored.text
+        assert restored.text.count('class="card"') == 1
+        assert client.get("/", headers={"HX-Request": "true"}).headers["HX-Replace-Url"] == "/"
 
 
 def test_failed_capture_shows_manual_path(tmp_path):

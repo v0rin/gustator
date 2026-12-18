@@ -1,5 +1,5 @@
 {% from "icons.html" import icon %}
-<section id="results" aria-live="polite" {% if busy %}hx-get="/" hx-include="#filters" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+<section id="results" aria-live="polite" {% if busy %}hx-get="/" hx-include="#filters" hx-trigger="every 3s" hx-swap="outerHTML" hx-sync="#filters:drop"{% endif %}>
   <div class="cards">
   {% for row in rows %}
     {% set example = row.model == sample %}
@@ -13,7 +13,7 @@
           {% if example %}Example brief{% elif row.coverage == 'preview' %}Video preview{% elif row.coverage == 'partial' %}Partial coverage{% elif row.author %}{{ row.author }}{% elif row.url %}{{ urlsplit(row.url).hostname }}{% else %}Local source{% endif %}
           {% if row.duration %} · {{ stamp(row.duration) }}{% endif %}
         </div>
-        <h3><a href="/brief/{{ row.id }}">{{ row.title }}</a></h3>
+        <h3><a href="/brief/{{ row.id }}{{ filter_query }}">{{ row.title }}</a></h3>
         {% if row.state != 'Ready' %}<p>{{ row.state }}{% if row.reason %} · {{ row.reason }}{% else %}…{% endif %}</p>
         {% else %}<p>{{ row.brief.summary }}</p>{% endif %}
         <div class="foot">
@@ -35,7 +35,7 @@
   </div>
   {% endif %}
   {% if rows|selectattr('model','eq',sample)|list %}
-  <form action="/examples/remove" method="post" class="remove" data-confirm="Remove all example briefs from your library?">
+  <form action="/examples/remove{{ filter_query }}" method="post" class="remove" data-confirm="Remove all example briefs from your library?">
     <button>Remove examples</button>
   </form>
   {% endif %}

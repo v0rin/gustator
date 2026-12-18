@@ -9,7 +9,7 @@
 </section>
 <div class="toolbar">
   <h2>Your library</h2>
-  <form id="filters" role="search" hx-get="/" hx-target="#results" hx-swap="outerHTML"
+  <form id="filters" role="search" autocomplete="off" hx-get="/" hx-target="#results" hx-swap="outerHTML" hx-sync="this:replace"
         hx-trigger="input changed delay:250ms from:input[type=search], change from:select, submit">
     <label class="search">{{ icon('search') }}<input type="search" name="q" placeholder="Search briefs" value="{{ q or '' }}" aria-label="Search briefs"></label>
     <label class="select"><select name="kind" aria-label="Source type">

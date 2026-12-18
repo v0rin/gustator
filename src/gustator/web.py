@@ -1,7 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
@@ -23,6 +23,7 @@ ROOT = Path(__file__).parent
 MAX_FORM_OVERHEAD = 1024 * 1024
 MAX_WORD_LIMIT = 100_000
 MAX_ROW_ID = 2**63 - 1
+FILTER_FIELDS = ("q", "kind", "status")
 TEMPLATES = Jinja2Templates(directory=ROOT / "templates")
 TEMPLATES.env.globals.update(
     statuses=STATUSES,
@@ -39,8 +40,22 @@ def _text(fields, key: str) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
 
-def _redirect(key: int | None):
-    return RedirectResponse(f"/brief/{key}" if key else "/", status_code=303)
+def _filters(request: Request) -> dict[str, str | None]:
+    return {name: _text(request.query_params, name) for name in FILTER_FIELDS}
+
+
+def _filter_query(request: Request) -> str:
+    query = urlencode({k: v for k, v in _filters(request).items() if v})
+    return f"?{query}" if query else ""
+
+
+def _fragment(request: Request) -> bool:
+    return "HX-Request" in request.headers and "HX-History-Restore-Request" not in request.headers
+
+
+def _redirect(request: Request, key: int | None):
+    path = f"/brief/{key}" if key else "/"
+    return RedirectResponse(path + _filter_query(request), status_code=303)
 
 
 def create_app(
@@ -85,7 +100,12 @@ def create_app(
         return TEMPLATES.TemplateResponse(
             request,
             template,
-            {"settings": store.settings(config), "connected": bool(app.state.token), **context},
+            {
+                "settings": store.settings(config),
+                "connected": bool(app.state.token),
+                "filter_query": _filter_query(request),
+                **context,
+            },
         )
 
     def lookup(key):
@@ -102,21 +122,19 @@ def create_app(
 
     @app.get("/")
     def library(request: Request):
-        query = request.query_params
-        q = _text(query, "q")
-        kind = _text(query, "kind")
-        status = _text(query, "status")
-        rows = store.list(q, kind, status) if q else store.list("", kind, status)
-        page = "cards.html" if request.headers.get("HX-Request") else "library.html"
-        return render(
+        filters = _filters(request)
+        rows = store.list(filters["q"], filters["kind"], filters["status"])
+        fragment = _fragment(request)
+        response = render(
             request,
-            page,
+            "cards.html" if fragment else "library.html",
             rows=rows,
-            q=q,
-            kind=kind,
-            status=status,
             busy=any(row["state"] in ACTIVE for row in rows),
+            **filters,
         )
+        if fragment:
+            response.headers["HX-Replace-Url"] = "/" + _filter_query(request)
+        return response
 
     @app.post("/create")
     async def submit(request: Request):
@@ -155,12 +173,12 @@ def create_app(
             key = app.state.jobs.enqueue(
                 store.settings(config), app.state.token, submission, upload, existing
             )
-            return _redirect(key)
+            return _redirect(request, key)
 
     @app.get("/brief/{key}")
     def detail(request: Request, key: int):
         item = lookup(key)
-        page = "result.html" if request.headers.get("HX-Request") else "detail.html"
+        page = "result.html" if _fragment(request) else "detail.html"
         return render(request, page, item=item)
 
     @app.post("/brief/{key}/status")
@@ -170,19 +188,19 @@ def create_app(
             raise GustatorError("Unknown reading status.")
         lookup(key)
         store.status(key, status)
-        return _redirect(key)
+        return _redirect(request, key)
 
     @app.post("/brief/{key}/delete")
-    def delete(key: int):
+    def delete(request: Request, key: int):
         if lookup(key)["state"] in ACTIVE:
             raise GustatorError("Wait for the job to finish before removing this entry.")
         store.delete(key)
-        return _redirect(None)
+        return _redirect(request, None)
 
     @app.post("/examples/remove")
-    def remove_examples():
+    def remove_examples(request: Request):
         store.remove_examples(SAMPLE)
-        return _redirect(None)
+        return _redirect(request, None)
 
     @app.post("/settings")
     async def settings(request: Request):
@@ -202,6 +220,6 @@ def create_app(
         if "disconnect" in fields:
             app.state.token = None
         store.set_length(updated)
-        return _redirect(None)
+        return _redirect(request, None)
 
     return app

@@ -70,8 +70,8 @@ class Store:
         with self.connect() as db:
             db.execute("REPLACE INTO length VALUES(1,?,?)", (cfg.target_words, cfg.max_words))
 
-    def list(self, query: str, kind: str, status: str) -> list[dict]:
-        tokens = re.findall(r"\w+", query)
+    def list(self, query: str | None, kind: str | None, status: str | None) -> list[dict]:
+        tokens = re.findall(r"\w+", query) if query else []
         sql = """SELECT id, title, kind, url, status, state, reason, created, brief, model,
                         json_extract(source,'$.author') AS author,
                         json_extract(source,'$.duration') AS duration,
