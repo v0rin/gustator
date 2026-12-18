@@ -48,7 +48,7 @@ The default estimated limits are $1 per job and $0.50 per preview. These are pre
 
 Paste a public link, paste text, or upload one file (`.txt`, `.md`, `.pdf`, `.srt`, `.vtt`, audio, or video). For an X post, you can paste the full post and attach a speaker-labeled transcript to compare the post with the clip.
 
-For a comparison, enter the X URL, open **Compare an X post with its clip**, paste the original post there and supply a complete timed transcript via **Paste text** or **Upload file**. Use a speaker label such as `<v Chair>` in WebVTT or `Chair:` in SRT. X oEmbed supplies post text, **not** the transcript or a whole thread.
+For a comparison, enter the X URL, open **Compare an X post with its clip**, paste the original post there and supply a complete timed transcript via **Paste text** or **Upload file**. Use an explicit speaker label such as `<v Chair>` in WebVTT or `>> Chair:` in SRT. A colon alone is ambiguous and does not establish a speaker. If you supply only a timed transcript, Gustator tries X oEmbed for the post text. oEmbed does **not** provide the transcript or a whole thread.
 
 The library search covers titles, creators, topics, and brief text. Filter by format and by your own status: Unreviewed, Saved for later, In progress, Finished, or Dismissed. Opening a brief does not change that status.
 

@@ -26,7 +26,7 @@ def unexpected(*args):
 
 def test_srt_locations_and_speakers():
     data = (
-        b"1\r\n00:03:04,750 --> 00:03:05,000\r\nALICE: <b>Tea</b> &amp; coffee\r\n\r\n"
+        b"1\r\n00:03:04,750 --> 00:03:05,000\r\n>> ALICE: <b>Tea</b> &amp; coffee\r\n\r\n"
         b"2\r\n00:03:05,000 --> 00:03:06,000\r\nCoffee, please."
     )
     (first, second), gap = caption_track(data, "transcript", None)
@@ -34,6 +34,29 @@ def test_srt_locations_and_speakers():
     assert (first.location, first.start) == ("00:03:04", 184.75)
     assert (first.text, first.speaker, first.origin) == ("Tea & coffee", "ALICE", "transcript")
     assert (second.text, second.speaker) == ("Coffee, please.", None)
+
+
+@pytest.mark.parametrize("origin", ["caption", "transcript", "auto-caption"])
+@pytest.mark.parametrize("prefix", ["Note:", "Step 1:", "Chair:"])
+def test_colons_are_preserved_not_interpreted_as_speakers(origin, prefix):
+    text = f"{prefix} Rates may change."
+    data = f"WEBVTT\n\n00:00.000 --> 00:03.000\n{text}".encode()
+    (part,), _ = caption_track(data, origin, 3)
+    assert part.speaker is None and part.text == text
+
+
+def test_auto_caption_never_promotes_plain_text_to_speaker():
+    text = ">> Chair: We might cut."
+    data = f"WEBVTT\n\n00:00.000 --> 00:03.000\n{text}".encode()
+    (part,), _ = caption_track(data, "auto-caption", 3)
+    assert part.speaker is None and part.text == text
+
+
+def test_closing_voice_tag_ends_attribution():
+    data = b"WEBVTT\n\n00:00.000 --> 00:03.000\n<v Chair>We might cut.</v> Note: not certain."
+    (voice, note), _ = caption_track(data, "caption", 3)
+    assert voice.speaker == "Chair" and voice.text == "We might cut."
+    assert note.speaker is None and note.text == "Note: not certain."
 
 
 def test_vtt_removes_rolling_overlap_but_not_new_speakers_or_later_repeats():

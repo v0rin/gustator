@@ -27,8 +27,8 @@ type Platform = Literal["X", "YouTube"]
 type Fetch = Callable[[str], tuple[bytes, str, str]]
 type Media = Callable[[bytes, str], tuple[list[Segment], float | None, list[str]]]
 
-VOICE = re.compile(r"<v(?:\.[^\s>]*)?\s+([^<>]+)>", re.I)
-LABEL = re.compile(r"^(?:>>\s*)?([A-Z][\w.'’-]*(?: [A-Z0-9][\w.'’-]*){0,3}):\s+")
+VOICE = re.compile(r"<v(?:\.[^\s>]*)?\s+([^<>]+)>|</v>", re.I)
+LABEL = re.compile(r"^>>\s*([^:<>]+):\s+")
 WORD_TIME = re.compile(r"<(?:\d+:)?\d\d:\d\d\.\d+>")
 ROLLING_WORDS = 100
 ROLLING_GAP_MS = 250
@@ -60,13 +60,14 @@ X_HOSTS = {"cdn.syndication.twimg.com", "video.twimg.com"}
 EXTRACTOR_LOG = logging.Logger("public-video", level=logging.CRITICAL + 1)
 
 
-def _voices(raw: str):
+def _voices(raw: str, origin: Origin):
     parts = VOICE.split(raw)
     for i in range(0, len(parts), 2):
-        speaker = html.unescape(parts[i - 1]).strip() if i else None
+        speaker = html.unescape(parts[i - 1]).strip() if i and parts[i - 1] else None
         text = re.sub(r"<[^<>]*>|\{\\[^{}]*\}", "", parts[i])
         text = " ".join(html.unescape(text).split())
-        if not speaker and (match := LABEL.match(text)):
+        # An ordinary colon (e.g. "Note:") is not a speaker declaration.
+        if not speaker and origin != "auto-caption" and (match := LABEL.match(text)):
             speaker, text = match[1], text[match.end() :]
         if text:
             yield speaker or None, text.split()
@@ -108,7 +109,7 @@ def caption_track(
             gap = True
             continue
         start = cue.start / 1000
-        for speaker, words in _voices(cue.plaintext):
+        for speaker, words in _voices(cue.plaintext, origin):
             if start - covered_until > tolerance:
                 gap = True
             covered_until = max(covered_until, cue.end / 1000)

@@ -1,5 +1,6 @@
 import pytest
 
+from gustator.analysis import valid_discrepancy
 from gustator.domain import GustatorError, Submission
 from gustator.settings import load_settings
 from gustator.sources import canonical_link, capture
@@ -29,6 +30,43 @@ def test_single_paste_is_not_a_transcript():
     result = capture(submission, None, load_settings(), None)
     assert result.coverage == "partial"
     assert result.segments[0].origin == "post"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "\ufeffWEBVTT\n\n00:01.000 --> 00:04.000\n<v Chair>We may cut.",
+        "1\n00:00:01,000 --> 00:00:04,000\n>> Chair: We may cut.",
+    ],
+)
+def test_pasted_timed_clip_uses_oembed_for_post(monkeypatch, text):
+    def fetch(url, cfg):
+        assert url.startswith("https://publish.x.com/oembed?")
+        return (
+            b'{"html":"<blockquote><p>A cut is certain.</p></blockquote>"}',
+            "application/json",
+            url,
+        )
+
+    monkeypatch.setattr("gustator.sources.download", fetch)
+    source = Submission(url=URL, post=None, text=text, file_name=None, episode=None)
+    result = capture(source, None, load_settings(), None)
+    post, clip = result.segments
+    assert (post.origin, post.text) == ("post", "A cut is certain.")
+    assert (clip.origin, clip.speaker, clip.text) == ("transcript", "Chair", "We may cut.")
+    assert valid_discrepancy(result, result.segments)
+
+
+def test_unattributed_cue_cannot_unlock_discrepancy():
+    source = Submission(
+        url=URL,
+        post="A cut is certain.",
+        file_name=None,
+        episode=None,
+        text="WEBVTT\n\n00:01.000 --> 00:04.000\nNote: We may cut.",
+    )
+    result = capture(source, None, load_settings(), None)
+    assert not valid_discrepancy(result, result.segments)
 
 
 def test_x_gapped_manual_evidence_is_partial():

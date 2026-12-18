@@ -22,6 +22,7 @@ X_PATH = re.compile(r"/(\w+)/status/(\d+)(?:/video/\d+)?/?")
 YOUTUBE_ID = re.compile(r"[\w-]{11}", re.ASCII)
 MEDIA_FORMATS = {".m4a", ".mp3", ".mp4", ".mov", ".wav", ".webm", ".mkv", ".ogg", ".flac", ".opus"}
 CAPTION_FORMATS = {".srt", ".vtt"}
+SRT_CUE = re.compile(r"^\s*\d+:\d{2}:\d{2}[.,]\d+\s+-->", re.MULTILINE)
 TITLE_LIMIT = 100
 TRANSCRIPT_NOTE = "Supplied transcript. Visual content was not assessed."
 POST_ONLY = "Post text only. No thread or attached media was analyzed."
@@ -61,7 +62,8 @@ def decode(data: bytes) -> str:
 
 
 def text_source(text: str, url: str | None, name: str | None) -> Source:
-    timed = text.startswith("WEBVTT") or re.search(r"\d:\d\d:\d\d[.,]\d+ -->", text)
+    text = text.removeprefix("\ufeff")
+    timed = text.startswith("WEBVTT") or SRT_CUE.search(text)
     if timed:
         parts, gap = caption_track(text.encode(), "transcript", None)
         notes = [TRANSCRIPT_NOTE]
@@ -103,8 +105,8 @@ def _x_post(url: str, fetch: Callable) -> tuple[str, str | None, bool]:
 def _x_source(url, submission, clip, fetch, video):
     author = None
     post = submission.post
-    if submission.text and not post and not submission.file_name:
-        # A lone paste on X is the original post/thread, not the speech in a clip.
+    if submission.text and not post and clip.segments[0].origin == "text":
+        # Plain text is the post; timed pastes are clip evidence, just like uploaded cues.
         post, clip = submission.text, None
     complete = bool(post)
     if not post:
