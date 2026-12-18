@@ -1,0 +1,171 @@
+import json
+
+import httpx
+import pytest
+
+from gustator.analysis import EVIDENCE_ERROR, analyze
+from gustator.domain import GustatorError, Segment, Source
+from gustator.router import Router
+from gustator.settings import load_settings
+
+
+@pytest.fixture
+def source():
+    return Source(
+        kind="X",
+        title="Rates",
+        author="Analyst",
+        published=None,
+        url="https://x.com/abc/status/1",
+        duration=12.0,
+        coverage="full",
+        notes=[],
+        segments=[
+            Segment(
+                text="She guarantees a cut.",
+                origin="post",
+                location="Post",
+                start=None,
+                speaker="Analyst",
+            ),
+            Segment(
+                text="We might cut\nif inflation falls.",
+                origin="caption",
+                location="00:00:04",
+                start=4.0,
+                speaker="Chair",
+            ),
+        ],
+    )
+
+
+@pytest.fixture
+def response():
+    return {
+        "summary": "The speaker makes a conditional forecast.",
+        "topics": ["Rates"],
+        "findings": [
+            {
+                "category": "Discrepancy",
+                "text": "A possibility is presented as certain.",
+                "citations": [
+                    {"segment": 1, "quote": "guarantees a cut"},
+                    {"segment": 2, "quote": "might cut if inflation falls"},
+                ],
+            }
+        ],
+    }
+
+
+def success(data):
+    return httpx.Response(
+        200,
+        json={
+            "usage": {"cost": 0.01},
+            "choices": [{"finish_reason": "stop", "message": {"content": json.dumps(data)}}],
+        },
+    )
+
+
+def fake_router(data):
+    def handler(request):
+        calls.append(json.loads(request.content))
+        return success(data)
+
+    calls = []
+    costs = []
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    return Router(client, load_settings(), costs.append), calls, costs
+
+
+def test_quotes_are_original_slices(source, response):
+    router, calls, costs = fake_router(response)
+    brief = analyze(source, router)
+    assert brief.findings[0].citations[1].quote == "might cut\nif inflation falls"
+    assert costs == [0.01]
+    assert calls[0]["provider"]["require_parameters"]
+    assert "tools" not in calls[0]
+    assert calls[0]["response_format"]["json_schema"]["strict"]
+
+
+@pytest.mark.parametrize(
+    "case", ["partial", "unknown", "untimed", "invented", "post_only", "bad_id"]
+)
+def test_unsubstantiated_comparisons_rejected(case, source, response):
+    cites = response["findings"][0]["citations"]
+    if case == "partial":
+        source = source.model_copy(update={"coverage": "partial"})
+    elif case in ("unknown", "untimed"):
+        field = "speaker" if case == "unknown" else "start"
+        source.segments[1] = source.segments[1].model_copy(update={field: None})
+    elif case == "invented":
+        cites[1]["quote"] = "We will raise rates."
+    elif case == "post_only":
+        cites.pop()
+    else:
+        cites[1]["segment"] = 42
+    router, calls, _ = fake_router(response)
+    with pytest.raises(GustatorError, match=EVIDENCE_ERROR):
+        analyze(source, router)
+    assert len(calls) == 1
+
+
+def test_invalid_limits_and_overlong_brief(source, response):
+    with pytest.raises(ValueError):
+        load_settings().with_length(600, 300)
+    router, calls, _ = fake_router(response)
+    router.settings = router.settings.with_length(2, 5)
+    with pytest.raises(GustatorError, match="word limit"):
+        analyze(source, router)
+    assert len(calls) == 1
+
+
+def test_preview_restricts_spend_and_shape(source, response):
+    router, calls, _ = fake_router(response)
+    video = source.model_copy(
+        update={
+            "kind": "YouTube",
+            "coverage": "preview",
+            "duration": 99999.0,
+            "segments": [],
+            "url": "https://www.youtube.com/watch?v=abcdefghijk",
+        }
+    )
+    with pytest.raises(GustatorError, match="duration"):
+        analyze(video, router)
+    with pytest.raises(GustatorError, match="spending"):
+        analyze(video.model_copy(update={"duration": 1700.0}), router)
+    assert not calls
+    video = video.model_copy(update={"duration": 120.0})
+    with pytest.raises(GustatorError, match="invalid"):
+        analyze(video, router)
+    assert calls[0]["provider"]["only"] == ["google-ai-studio"]
+    assert calls[0]["messages"][1]["content"][1]["video_url"]["url"] == video.url
+
+
+def test_timestamped_speech_with_unknown_speaker():
+    def handler(request):
+        if request.method == "GET":
+            return httpx.Response(
+                200,
+                json={
+                    "data": {
+                        "endpoints": [
+                            {"tag": "test", "pricing": {"prompt": "0.000003", "completion": "0"}}
+                        ]
+                    }
+                },
+            )
+        data = json.loads(request.content)
+        assert data["timestamp_granularities"] == ["segment"]
+        assert data["provider"]["only"] == ["test"]
+        return httpx.Response(
+            200, json={"segments": [{"start": 6.5, "text": "Hello."}], "usage": {"cost": 0.01}}
+        )
+
+    router = Router(
+        httpx.Client(transport=httpx.MockTransport(handler)), load_settings(), [].append
+    )
+    (part,) = router.transcribe(b"example", 10.0)
+    assert part.speaker is None
+    assert part.start == 6.5

@@ -83,6 +83,7 @@ class Preview(Record):
 class Submission(Record):
     url: str | None
     text: str | None
+    post: str | None
     file_name: str | None
     episode: str | None
 
