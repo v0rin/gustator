@@ -53,9 +53,10 @@ main { padding:38px 0 65px }
 .hero {
   display:flex; align-items:center; border:1px solid #e7ddcb; border-radius:20px;
   padding:44px 4%; min-height:300px;
-  background:#f4eddf url(study.svg) no-repeat right 1.2% center / 39% auto;
+  background:#f4eddf url(study.svg) no-repeat right 1.2% center / 37% auto;
 }
 .hero-copy { width:64%; max-width:680px }
+.hero-copy:has(.source-text:not([hidden]),.post[open]) { width:62% }
 .hero-copy>p { color:#595a50; margin:12px 0 28px }
 .input-line,.extras,.search,.view,.select,#filters,.tags { display:flex; align-items:center }
 .input-line {
@@ -137,6 +138,8 @@ main { padding:38px 0 65px }
 .tags a:hover { background:#dae4da }
 .finding { padding:21px 0; border-top:1px solid var(--rule) }
 .finding summary { display:grid; gap:7px }
+.finding summary:hover { color:inherit }
+.finding summary:hover .evidence { color:var(--accent) }
 .label,.evidence { color:#386359; font-size:.8rem; font-weight:650; justify-content:flex-start }
 .label { text-transform:uppercase; letter-spacing:.07em }
 .evidence { color:var(--muted); font-weight:500; gap:3px }
@@ -180,9 +183,9 @@ dialog p,.model { margin-top:10px; color:var(--muted); font-size:.86rem }
   .toolbar { flex-wrap:wrap; margin-top:30px; margin-bottom:16px }
   #filters { order:3; width:100% }
   .search { flex:1 }
-  .hero-copy { width:100% }
+  .hero-copy,.hero-copy:has(.source-text:not([hidden]),.post[open]) { width:100% }
   .hero-copy h1,.hero-copy>p { max-width:68% }
-  .hero { background-position:right 2% top 3%; background-size:auto 54%; padding:26px }
+  .hero { background-position:right 2% top 12px; background-size: min(30%,225px) auto; padding:26px }
   .hero-copy>p { min-height:3.3em }
   .cards { grid-template-columns:repeat(2,minmax(0,1fr)) }
 }

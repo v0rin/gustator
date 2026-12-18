@@ -24,7 +24,12 @@ MAX_FORM_OVERHEAD = 1024 * 1024
 MAX_WORD_LIMIT = 100_000
 TEMPLATES = Jinja2Templates(directory=ROOT / "templates")
 TEMPLATES.env.globals.update(
-    statuses=STATUSES, kinds=KINDS, active=ACTIVE, stamp=timestamp, sample=SAMPLE
+    statuses=STATUSES,
+    kinds=KINDS,
+    active=ACTIVE,
+    stamp=timestamp,
+    sample=SAMPLE,
+    urlsplit=urlsplit,
 )
 
 
@@ -68,7 +73,8 @@ def create_app(
             "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
             "object-src 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'"
         )
-        response.headers["Referrer-Policy"] = "no-referrer"
+        # no-referrer turns the Origin of normal HTML form posts into "null" in Chrome.
+        response.headers["Referrer-Policy"] = "same-origin"
         response.headers["X-Content-Type-Options"] = "nosniff"
         if not request.url.path.startswith("/static/"):
             response.headers["Cache-Control"] = "no-store"

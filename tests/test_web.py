@@ -28,7 +28,9 @@ def test_local_only_settings_and_examples(tmp_path):
     store = Store(tmp_path)
     install_examples(store)
     with browser(store, closed) as client:
-        assert "Do rate cuts" in client.get("/").text
+        library = client.get("/")
+        assert "Do rate cuts" in library.text
+        assert library.headers["Referrer-Policy"] == "same-origin"
         assert "Evidence (1)" in client.get("/brief/3").text
         assert (
             client.post("/examples/remove", headers={"origin": "https://not.local"}).status_code

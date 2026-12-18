@@ -27,7 +27,7 @@
     {% if brief %}
       <div class="line">
         <span class="byline">{{ icon(item.kind,16) }} {{ item.kind }}{% if source.author %} · {{ source.author }}{% endif %}
-          {% if source.published %} · {{ source.published }}{% endif %}{% if source.duration %} · {{ stamp(source.duration) }}{% endif %}
+          {% if source.published %} · {{ source.published }}{% endif %}{% if source.duration %} · {{ stamp(source.duration) }}{% elif source.reading_minutes %} · ~{{ source.reading_minutes }} min read{% endif %}
         </span>
         {% if source.url %}<a class="external" href="{{ source.url }}" target="_blank" rel="noopener noreferrer">Open original {{ icon('arrow',16) }}</a>{% endif %}
       </div>

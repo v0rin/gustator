@@ -10,7 +10,7 @@
       </div>
       <div class="body">
         <div class="byline">
-          {% if example %}Example brief{% elif row.coverage == 'preview' %}Video preview{% elif row.coverage == 'partial' %}Partial coverage{% else %}{{ row.author or row.kind }}{% endif %}
+          {% if example %}Example brief{% elif row.coverage == 'preview' %}Video preview{% elif row.coverage == 'partial' %}Partial coverage{% elif row.author %}{{ row.author }}{% elif row.url %}{{ urlsplit(row.url).hostname }}{% else %}Local source{% endif %}
           {% if row.duration %} · {{ stamp(row.duration) }}{% endif %}
         </div>
         <h3><a href="/brief/{{ row.id }}">{{ row.title }}</a></h3>

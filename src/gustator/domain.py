@@ -1,5 +1,6 @@
 """Shared data at the boundaries between capture, analysis and the library."""
 
+import math
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -10,6 +11,7 @@ Origin = Literal[
     "article", "pdf", "post", "caption", "auto-caption", "transcript", "speech", "text"
 ]
 Category = Literal["Argument", "Conclusion", "Open question", "Analysis", "Framing", "Discrepancy"]
+WORDS_PER_MINUTE = 238
 
 
 class GustatorError(Exception):
@@ -38,6 +40,13 @@ class Source(Record):
     coverage: Literal["full", "partial", "preview"]
     notes: list[Text]
     segments: list[Segment]
+
+    @property
+    def reading_minutes(self) -> int | None:
+        if self.kind not in ("PDF", "Article", "Text", "X") or self.duration:
+            return None
+        words = sum(len(part.text.split()) for part in self.segments)
+        return math.ceil(words / WORDS_PER_MINUTE)
 
 
 class Citation(Record):
