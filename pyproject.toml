@@ -1,0 +1,42 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "gustator"
+version = "0.1.0"
+description = "A private, source-grounded reading and listening library"
+requires-python = ">=3.12"
+dependencies = [
+  "beautifulsoup4",
+  "defusedxml",
+  "fastapi",
+  "httpx",
+  "jinja2",
+  "pydantic>=2",
+  "pypdf",
+  "pysubs2",
+  "python-multipart",
+  "trafilatura",
+  "urllib3>=2",
+  "uvicorn",
+  "yt-dlp[default,deno]",
+]
+
+[project.optional-dependencies]
+test = ["pytest", "ruff"]
+
+[project.scripts]
+gustator = "gustator.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/gustator"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

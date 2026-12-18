@@ -1,0 +1,10 @@
+name: gustator
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.12
+  - ffmpeg
+  - pip
+  - pip:
+      - -e .
