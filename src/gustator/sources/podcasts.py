@@ -145,7 +145,8 @@ def _recording(item: Element, feed: str, fetch: Fetch, media: Media) -> tuple[Re
         mime = declared or _mime(mime)
         notes = ["Using the publisher's transcript. Audio was not evaluated."]
         if mime in TIMED_TYPES or urlsplit(final).path.lower().endswith((".vtt", ".srt")):
-            segments, gap = caption_track(body, "transcript", _duration(item))
+            captions = caption_track(body, "transcript", _duration(item))
+            segments, gap = captions.segments, captions.gap
             if gap:
                 notes.append(CAPTION_GAP)
         else:

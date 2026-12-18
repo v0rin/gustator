@@ -30,8 +30,9 @@ def test_srt_locations_and_speakers():
         b"1\r\n00:03:04,750 --> 00:03:05,000\r\n>> ALICE: <b>Tea</b> &amp; coffee\r\n\r\n"
         b"2\r\n00:03:05,000 --> 00:03:06,000\r\nCoffee, please."
     )
-    (first, second), gap = caption_track(data, "transcript", None)
-    assert gap
+    track = caption_track(data, "transcript", None)
+    first, second = track.segments
+    assert track.gap
     assert (first.location, first.start) == ("00:03:04", 184.75)
     assert (first.text, first.speaker, first.origin) == ("Tea & coffee", "ALICE", "transcript")
     assert (second.text, second.speaker) == ("Coffee, please.", None)
@@ -42,20 +43,20 @@ def test_srt_locations_and_speakers():
 def test_colons_are_preserved_not_interpreted_as_speakers(origin, prefix):
     text = f"{prefix} Rates may change."
     data = f"WEBVTT\n\n00:00.000 --> 00:03.000\n{text}".encode()
-    (part,), _ = caption_track(data, origin, 3)
+    (part,) = caption_track(data, origin, 3).segments
     assert part.speaker is None and part.text == text
 
 
 def test_auto_caption_never_promotes_plain_text_to_speaker():
     text = ">> Chair: We might cut."
     data = f"WEBVTT\n\n00:00.000 --> 00:03.000\n{text}".encode()
-    (part,), _ = caption_track(data, "auto-caption", 3)
+    (part,) = caption_track(data, "auto-caption", 3).segments
     assert part.speaker is None and part.text == text
 
 
 def test_closing_voice_tag_ends_attribution():
     data = b"WEBVTT\n\n00:00.000 --> 00:03.000\n<v Chair>We might cut.</v> Note: not certain."
-    (voice, note), _ = caption_track(data, "caption", 3)
+    voice, note = caption_track(data, "caption", 3).segments
     assert voice.speaker == "Chair" and voice.text == "We might cut."
     assert note.speaker is None and note.text == "Note: not certain."
 
@@ -82,9 +83,9 @@ welcome
 00:06.000 --> 00:07.000
 <v John>welcome
 """
-    parts, gap = caption_track(data, "auto-caption", None)
-    assert not gap
-    assert [(p.text, p.speaker, p.start) for p in parts] == [
+    track = caption_track(data, "auto-caption", None)
+    assert not track.gap
+    assert [(p.text, p.speaker, p.start) for p in track.segments] == [
         ("Hello dear friend", "Jane Doe", 0),
         ("welcome", "Jane Doe", 1),
         ("welcome", "John", 2.5),
@@ -188,6 +189,37 @@ def test_truncated_track_prefers_complete_audio_or_discloses_gap(video):
     video["formats"] = []
     partial = remote_video(YOUTUBE, "YouTube", load_settings(), fetch, unexpected)
     assert partial.coverage == "partial" and CAPTION_GAP in partial.notes
+
+
+@pytest.mark.parametrize(
+    ("duration", "start", "end"),
+    [
+        (600, "00:35", "10:00"),
+        (600, "00:00", "09:25"),
+        (60, "00:00", "00:56"),
+        (None, "00:00", "00:56"),
+    ],
+)
+def test_minor_or_unverified_gap_keeps_captions_without_buying_speech(video, duration, start, end):
+    video["duration"] = duration
+    video["subtitles"] = {"fr": [{"url": MANUAL, "ext": "vtt"}]}
+    data = f"WEBVTT\n\n{start}.000 --> {end}.000\n<v Chair>Possible.".encode()
+    fetch = Mock(return_value=(data, "text/vtt", MANUAL))
+    result = remote_video(YOUTUBE, "YouTube", load_settings(), fetch, unexpected)
+    assert result.coverage == "partial" and CAPTION_GAP in result.notes
+    assert result.segments[0].origin == "caption"
+    fetch.assert_called_once_with(MANUAL)
+
+
+def test_original_audio_matches_regional_language_subtags(video):
+    video["language"] = "fr-FR"
+    video["formats"][0]["language"] = "fr"
+    video["formats"].insert(0, {"language": "en-US", "url": AUDIO + "?dub", "vcodec": "none"})
+    fetch = Mock(return_value=(b"audio", "audio/mp4", AUDIO))
+    media = Mock(return_value=([SPEECH], 12, ["Audio only."]))
+    result = remote_video(YOUTUBE, "YouTube", load_settings(), fetch, media)
+    fetch.assert_called_once_with(AUDIO)
+    assert result.segments == [SPEECH]
 
 
 def test_x_track_requires_verified_extent(video):

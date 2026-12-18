@@ -14,7 +14,7 @@ from ..settings import Settings
 from .documents import article, paragraphs, pdf
 from .media import CAPTION_GAP, caption_track, process_audio, remote_video
 from .network import download, public_link
-from .podcasts import podcast
+from .podcasts import FEED_LINK, podcast
 
 YOUTUBE = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "music.youtube.com"}
 X = {"x.com", "twitter.com", "www.x.com", "www.twitter.com", "mobile.twitter.com"}
@@ -65,7 +65,8 @@ def text_source(text: str, url: str | None, name: str | None) -> Source:
     text = text.removeprefix("\ufeff")
     timed = text.startswith("WEBVTT") or SRT_CUE.search(text)
     if timed:
-        parts, gap = caption_track(text.encode(), "transcript", None)
+        captions = caption_track(text.encode(), "transcript", None)
+        parts, gap = captions.segments, captions.gap
         notes = [TRANSCRIPT_NOTE]
         if gap:
             notes.append(CAPTION_GAP)
@@ -221,16 +222,20 @@ def capture(
     if "xml" in mime and "html" not in mime or re.search(rb"<(?:rss|feed)\b", data[:2048], re.I):
         return podcast(data, final, submission.episode, fetch, media)
     html = BeautifulSoup(data, "html.parser")
-    episode_page = (
-        html.select_one('meta[property="og:type"][content="music.song"]')
-        or submission.episode
-        or "podcast" in final.lower()
-        or "episode" in final.lower()
+    article_page = html.select_one('article, meta[property="og:type"][content="article"]')
+    episode_page = html.select_one(
+        'meta[property="og:type"][content="music.song"], [itemtype$="/PodcastEpisode"]'
     )
     if (
-        html.select_one('meta[property="og:audio"], link[rel="enclosure"][type^="audio/"]')
-        or (episode_page and html.select_one('link[type*="rss"], audio'))
-        or (html.select_one("audio") and not html.select_one('article, meta[content="article"]'))
+        submission.episode
+        or html.select_one('meta[property="og:audio"], link[rel="enclosure"][type^="audio/"]')
+        or (episode_page and (html.select_one(FEED_LINK) or html.select_one("audio")))
+        or (not article_page and html.select_one("audio"))
+        or (
+            not article_page
+            and html.select_one(FEED_LINK)
+            and {"podcast", "podcasts", "episode", "episodes"}.intersection(path.parts)
+        )
     ):
         return podcast(data, final, submission.episode, fetch, media)
     return article(data, final)

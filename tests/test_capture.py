@@ -80,10 +80,12 @@ def test_x_gapped_manual_evidence_is_partial():
     assert capture(source, None, load_settings(), None).coverage == "partial"
 
 
-def test_article_with_an_embedded_player_uses_text(monkeypatch):
-    url = "https://example.org/story"
-    html = b"""<article><p>The river peaked at noon today after several days of rain.</p>
-        <audio src="/advert.mp3"></audio><p>Water levels have since dropped.</p></article>"""
+@pytest.mark.parametrize("path", ["story", "story-about-podcasts", "episode/1", "story?q=podcast"])
+def test_article_with_an_embedded_player_uses_text(monkeypatch, path):
+    url = f"https://example.org/{path}"
+    html = b"""<html><head><link rel="alternate" type="application/rss+xml" href="/feed"></head><body>
+        <article><p>The river peaked at noon today after several days of rain.</p>
+        <audio src="/advert.mp3"></audio><p>Water levels have since dropped.</p></article></body></html>"""
     monkeypatch.setattr("gustator.sources.download", lambda url, cfg: (html, "text/html", url))
     source = Submission(url=url, post=None, file_name=None, episode=None, text=None)
     assert capture(source, None, load_settings(), None).kind == "Article"

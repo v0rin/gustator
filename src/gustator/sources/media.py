@@ -6,6 +6,7 @@ import math
 import re
 import subprocess
 from collections.abc import Callable
+from dataclasses import dataclass
 from io import BytesIO
 from tempfile import TemporaryFile
 from typing import BinaryIO, Literal
@@ -36,6 +37,7 @@ ROLLING_GAP_MS = 250
 MAX_UNEXPLAINED_SECONDS = 30
 MAX_UNEXPLAINED_FRACTION = 0.05
 TIMING_TOLERANCE_SECONDS = 3
+TRANSCRIBE_GAP_FRACTION = 0.10
 CAPTION_GAP = "Timed text has a gap or an unverified ending. Check the original for missing speech."
 CAPTION_ERROR = "No readable timed captions. Supply a UTF-8 SRT or WebVTT file."
 MEDIA_ERROR = "Could not read the audio. Check FFmpeg and supply a playable audio or video file."
@@ -72,9 +74,14 @@ def _voices(raw: str, origin: Origin):
             yield speaker or None, text.split()
 
 
-def caption_track(
-    data: bytes, origin: Origin, duration: float | None
-) -> tuple[list[Segment], bool]:
+@dataclass(frozen=True)
+class CaptionTrack:
+    segments: list[Segment]
+    gap: bool
+    missing_seconds: float
+
+
+def caption_track(data: bytes, origin: Origin, duration: float | None) -> CaptionTrack:
     try:
         text = data.decode("utf-8-sig").strip().replace("\r\n", "\n")
         fmt = "vtt" if text.startswith("WEBVTT") else "srt"
@@ -102,15 +109,16 @@ def caption_track(
         tolerance = min(
             tolerance, max(TIMING_TOLERANCE_SECONDS, duration * MAX_UNEXPLAINED_FRACTION)
         )
-    gap = False
+    invalid_cues = False
+    missing = 0.0
     for cue in cues:
         if cue.end <= cue.start:
-            gap = True
+            invalid_cues = True
             continue
         start = cue.start / 1000
         for speaker, words in _voices(cue.plaintext, origin):
             if start - covered_until > tolerance:
-                gap = True
+                missing += start - covered_until
             covered_until = max(covered_until, cue.end / 1000)
             overlap = 0
             if rolling and speaker == last_speaker and cue.start <= end + ROLLING_GAP_MS:
@@ -132,8 +140,11 @@ def caption_track(
     if not result:
         raise GustatorError(CAPTION_ERROR)
     if duration is not None and abs(duration - covered_until) > tolerance:
-        gap = True
-    return result, gap
+        if covered_until > duration:
+            invalid_cues = True
+        else:
+            missing += duration - covered_until
+    return CaptionTrack(result, invalid_cues or missing > 0, missing)
 
 
 def _decode(data: bytes, pcm: BinaryIO, settings: Settings) -> float:
@@ -324,13 +335,19 @@ def _original_language(info: dict, formats: list[dict]) -> str | None:
     return next(iter(auto)) if len(auto) == 1 else None
 
 
+def _language_matches(expected: str | None, actual: str | None) -> bool:
+    if not expected or not actual:
+        return True
+    return expected.partition("-")[0].lower() == actual.partition("-")[0].lower()
+
+
 def _tracks(info: dict, language: str | None):
     # yt-dlp also supplies translated tracks and duplicate aliases for XX-orig.
     seen = set()
     for key, origin in (("subtitles", "caption"), ("automatic_captions", "auto-caption")):
         tracks = info.get(key) or {}
         for code in sorted(tracks, key=lambda code: not code.endswith("-orig")):
-            if language and code.removesuffix("-orig").split("-")[0] != language.split("-")[0]:
+            if not _language_matches(language, code):
                 continue
             for track in tracks[code]:
                 url = track.get("url")
@@ -369,18 +386,26 @@ def remote_video(
             data, _, final = fetch(track)
             if not _asset(final, kind):
                 continue
-            segments, gap = caption_track(data, origin, duration)
+            captions = caption_track(data, origin, duration)
         except GustatorError:
             continue
         notes = ["Captions only; visuals were not analyzed.", SPEAKERS]
         if origin == "auto-caption":
             notes.append("Automatic captions may contain transcription errors.")
-        if duration and not gap:
-            return Source(**(source | {"coverage": "full"}), segments=segments, notes=notes)
-        if partial is None:
-            partial = Source(
-                **(source | {"coverage": "partial"}), segments=segments, notes=[CAPTION_GAP, *notes]
+        if duration and not captions.gap:
+            return Source(
+                **(source | {"coverage": "full"}), segments=captions.segments, notes=notes
             )
+        candidate = Source(
+            **(source | {"coverage": "partial"}),
+            segments=captions.segments,
+            notes=[CAPTION_GAP, *notes],
+        )
+        # A short intro/outro or unknown duration is not a reason to purchase transcription.
+        if duration is None or captions.missing_seconds <= TRANSCRIBE_GAP_FRACTION * duration:
+            return candidate
+        if partial is None:
+            partial = candidate
 
     # Prefer direct original audio, then the smallest muxed clip (common on X).
     for fmt in sorted(formats, key=lambda f: (f.get("vcodec") != "none", f.get("tbr") or 0)):
@@ -393,7 +418,7 @@ def remote_video(
             or fmt.get("fragments")
             or fmt.get("has_drm")
             or (fmt.get("filesize") or 0) > settings.max_download_bytes
-            or (language and fmt.get("language") and fmt["language"] != language)
+            or not _language_matches(language, fmt.get("language"))
         ):
             continue
         try:
