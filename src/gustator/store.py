@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import get_args
 
-from .domain import Brief, Episode, Kind, Preview, Segment, Source
+from .domain import Brief, Episode, GustatorError, Kind, Preview, Segment, Source
 from .settings import Settings
 
 STATUSES = ("Unreviewed", "Saved for later", "In progress", "Finished", "Dismissed")
@@ -18,7 +18,7 @@ ACTIVE = ("Queued", "Capturing", "Transcribing", "Analyzing")
 SCHEMA = """
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS library (
-    id INTEGER PRIMARY KEY, title TEXT NOT NULL, url TEXT, kind TEXT NOT NULL,
+    id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, url TEXT, kind TEXT NOT NULL,
     status TEXT NOT NULL, source TEXT, brief TEXT, model TEXT, fingerprint TEXT,
     state TEXT NOT NULL, reason TEXT, episodes TEXT, cost REAL NOT NULL DEFAULT 0,
     created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, elapsed REAL
@@ -28,6 +28,10 @@ CREATE INDEX IF NOT EXISTS by_content ON library(fingerprint);
 CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(title, author, content);
 CREATE TABLE IF NOT EXISTS speech (
     hash TEXT PRIMARY KEY, segments TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS speech_usage (
+    hash TEXT REFERENCES speech(hash), entry INTEGER REFERENCES library(id) ON DELETE CASCADE,
+    PRIMARY KEY (hash, entry)
 );
 CREATE TABLE IF NOT EXISTS length (
     id INTEGER PRIMARY KEY CHECK(id=1), target INTEGER NOT NULL, maximum INTEGER NOT NULL
@@ -51,6 +55,7 @@ class Store:
         db = sqlite3.connect(self.path)
         db.row_factory = sqlite3.Row
         try:
+            db.execute("PRAGMA foreign_keys=ON")
             with db:
                 yield db
         finally:
@@ -121,10 +126,13 @@ class Store:
                     (title, url, "Text", STATUSES[0], ACTIVE[0]),
                 )
                 return row.lastrowid
-            db.execute(
-                "UPDATE library SET state=?,reason=NULL,episodes=NULL,cost=0,elapsed=NULL WHERE id=?",
-                (ACTIVE[0], existing),
+            result = db.execute(
+                """UPDATE library SET state=?,reason=NULL,episodes=NULL,cost=0,elapsed=NULL
+                   WHERE id=? AND url IS ? AND state NOT IN (?,?,?,?)""",
+                (ACTIVE[0], existing, url, *ACTIVE),
             )
+            if not result.rowcount:
+                raise GustatorError("Entry unavailable or already processing. Check the library.")
             return existing
 
     def progress(self, key: int, state: str):
@@ -153,6 +161,7 @@ class Store:
         with self.connect() as db:
             db.execute("DELETE FROM library WHERE id=?", (key,))
             db.execute("DELETE FROM search WHERE rowid=?", (key,))
+            db.execute("DELETE FROM speech WHERE hash NOT IN (SELECT hash FROM speech_usage)")
 
     def remove_examples(self, model: str):
         with self.connect() as db:
@@ -196,17 +205,22 @@ class Store:
             db.execute("DELETE FROM search WHERE rowid=?", (key,))
             db.execute(
                 "INSERT INTO search(rowid,title,author,content) VALUES(?,?,?,?)",
-                (key, source.title, source.author, brief.model_dump_json()),
+                (key, source.title, source.author, brief.text),
             )
 
-    def speech(self, digest: str) -> list[Segment] | None:
+    def speech(self, key: int, digest: str) -> list[Segment] | None:
         with self.connect() as db:
+            db.execute(
+                "INSERT OR IGNORE INTO speech_usage SELECT hash, ? FROM speech WHERE hash=?",
+                (key, digest),
+            )
             row = db.execute("SELECT segments FROM speech WHERE hash=?", (digest,)).fetchone()
         return [Segment(**part) for part in json.loads(row[0])] if row else None
 
-    def save_speech(self, digest: str, parts: list[Segment]):
+    def save_speech(self, key: int, digest: str, parts: list[Segment]):
         with self.connect() as db:
             db.execute(
-                "REPLACE INTO speech VALUES(?,?)",
+                "INSERT INTO speech VALUES(?,?)",
                 (digest, json.dumps([s.model_dump() for s in parts])),
             )
+            db.execute("INSERT INTO speech_usage VALUES(?,?)", (digest, key))

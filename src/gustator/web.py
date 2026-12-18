@@ -22,6 +22,7 @@ from .store import ACTIVE, KINDS, STATUSES, Store
 ROOT = Path(__file__).parent
 MAX_FORM_OVERHEAD = 1024 * 1024
 MAX_WORD_LIMIT = 100_000
+MAX_ROW_ID = 2**63 - 1
 TEMPLATES = Jinja2Templates(directory=ROOT / "templates")
 TEMPLATES.env.globals.update(
     statuses=STATUSES,
@@ -88,6 +89,8 @@ def create_app(
         )
 
     def lookup(key):
+        if not 0 < key <= MAX_ROW_ID:
+            raise HTTPException(404, "Brief not found")
         item = store.get(key)
         if not item:
             raise HTTPException(404, "Brief not found")
@@ -138,11 +141,14 @@ def create_app(
                 raise GustatorError("Supply the X post URL for a post-versus-clip comparison.")
             submission = Submission(url=link, text=text, post=post, file_name=name, episode=episode)
             existing = None
-            if fields.get("existing"):
-                existing = int(fields["existing"])
+            if "existing" in fields:
+                try:
+                    existing = int(fields["existing"])
+                except (ValueError, TypeError) as exc:
+                    raise GustatorError("Invalid library entry.") from exc
             elif link and (text or upload):
                 existing = store.preview_for(link)
-            if existing:
+            if existing is not None:
                 old = lookup(existing)
                 if old["state"] in ACTIVE or link != old["url"] or old["model"] == SAMPLE:
                     raise GustatorError("Cannot replace this entry. Create a new brief.")

@@ -58,11 +58,11 @@ class Jobs:
     def _transcribe(self, key: int, router: Router, chunk: bytes, duration: float) -> list[Segment]:
         self.store.progress(key, "Transcribing")
         digest = hashlib.sha256(router.settings.transcription_model.encode() + chunk).hexdigest()
-        cached = self.store.speech(digest)
+        cached = self.store.speech(key, digest)
         if cached is not None:
             return cached
         parts = router.transcribe(chunk, duration)
-        self.store.save_speech(digest, parts)
+        self.store.save_speech(key, digest, parts)
         return parts
 
     def run(

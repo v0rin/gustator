@@ -108,3 +108,55 @@ def test_failed_capture_shows_manual_path(tmp_path):
         assert "Needs input" in result and "Supply the source" in result
         assert 'name="existing" value="1"' in result
     assert store.get(1)["brief"] is None
+
+
+def test_youtube_preview_upgrade_reuses_entry_and_reading_status(tmp_path, monkeypatch):
+    store = Store(tmp_path)
+    url = "https://www.youtube.com/watch?v=abcdefghijk"
+    monkeypatch.setattr(
+        "gustator.sources.media._metadata",
+        lambda *args: {"title": "Rates", "availability": "public", "duration": 12},
+    )
+    preview = {
+        "summary": "Possible cuts.",
+        "topics": ["Rates"],
+        "jumps": [{"seconds": 3, "label": "Forecast"}],
+    }
+    brief = {
+        "summary": "A cut is conditional.",
+        "topics": ["Rates"],
+        "findings": [
+            {
+                "category": "Conclusion",
+                "text": "There is no guarantee.",
+                "citations": [{"segment": 1, "quote": "may cut"}],
+            }
+        ],
+    }
+
+    def handler(request):
+        schema = json.loads(request.content)["response_format"]["json_schema"]["name"]
+        content = json.dumps({"Preview": preview, "Brief": brief}[schema])
+        return httpx.Response(
+            200,
+            json={
+                "usage": {"cost": 0.005},
+                "choices": [{"message": {"content": content}, "finish_reason": "stop"}],
+            },
+        )
+
+    with browser(store, handler) as client:
+        client.post("/create", data={"url": url})
+    with browser(store, handler) as client:
+        assert "Video preview" in client.get("/brief/1").text
+        client.post("/brief/1/status", data={"status": "Saved for later"})
+        client.post("/create", data={"url": "https://youtu.be/abcdefghijk", "text": "We may cut."})
+    with browser(store, closed) as client:
+        page = client.get("/brief/1").text
+        assert "Video preview" not in page and "There is no guarantee." in page
+        assert len(store.list("", "", "")) == 1
+        assert store.get(1)["status"] == "Saved for later"
+        assert (
+            "Invalid library entry"
+            in client.post("/create", data={"text": "Hi", "existing": "bad"}).text
+        )

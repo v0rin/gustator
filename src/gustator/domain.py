@@ -19,7 +19,7 @@ class GustatorError(Exception):
 
 
 class Record(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True, allow_inf_nan=False)
 
 
 class Segment(Record):
@@ -66,10 +66,12 @@ class Brief(Record):
     findings: list[Finding] = Field(min_length=1)
 
     @property
+    def text(self) -> str:
+        return "\n".join([self.summary, *self.topics, *(f.text for f in self.findings)])
+
+    @property
     def words(self) -> int:
-        return sum(
-            len(s.split()) for s in [self.summary, *self.topics, *(f.text for f in self.findings)]
-        )
+        return len(self.text.split())
 
 
 class Jump(Record):
@@ -83,10 +85,12 @@ class Preview(Record):
     jumps: list[Jump]
 
     @property
+    def text(self) -> str:
+        return "\n".join([self.summary, *self.topics, *(j.label for j in self.jumps)])
+
+    @property
     def words(self) -> int:
-        return sum(
-            len(s.split()) for s in [self.summary, *self.topics, *(j.label for j in self.jumps)]
-        )
+        return len(self.text.split())
 
 
 class Submission(Record):
